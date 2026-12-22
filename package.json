@@ -1,0 +1,32 @@
+{
+  "name": "attrinano-schematic-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "AttriNano Devices Schematic Studio - browser schematic capture, netlist synthesis, and circuit simulation workspace.",
+  "author": "AttriNano Devices",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package": "node scripts/package.mjs",
+    "verify": "npm run typecheck && npm test && npm run build",
+    "release": "npm run verify && npm run package"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
+  }
+}

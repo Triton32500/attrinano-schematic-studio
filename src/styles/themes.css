@@ -1,0 +1,248 @@
+/* AttriNano Devices — Schematic Studio
+   Theme tokens: UI chrome + schematic canvas palettes. */
+
+:root,
+[data-theme="razavi-light"] {
+  color-scheme: light;
+  --ui-bg-app: #eef2f7;
+  --ui-bg-panel: #ffffff;
+  --ui-bg-elevated: #f5f7fb;
+  --ui-bg-hover: #edf2f9;
+  --ui-bg-active: #e3edfd;
+  --ui-border: #dbe2ec;
+  --ui-border-strong: #c3cddb;
+  --ui-text-primary: #142033;
+  --ui-text-muted: #5a6a80;
+  --ui-text-faint: #8b98aa;
+  --ui-accent: #2563eb;
+  --ui-accent-hover: #1d4ed8;
+  --ui-accent-soft: #e8f0fe;
+  --ui-accent-contrast: #ffffff;
+  --ui-success: #0e9f6e;
+  --ui-warn: #d97706;
+  --ui-danger: #dc2626;
+  --ui-topbar-bg: #ffffff;
+  --ui-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+
+  --canvas-bg: #fcfcfa;
+  --canvas-grid-dot: #cfd6df;
+  --canvas-grid-major: #b4becb;
+  --sch-wire: #1f2937;
+  --sch-wire-selected: #2563eb;
+  --sch-junction: #1f2937;
+  --sch-device-stroke: #111827;
+  --sch-device-fill: #ffffff;
+  --sch-pin: #64748b;
+  --sch-pin-hot: #2563eb;
+  --sch-label: #0f172a;
+  --sch-value: #475569;
+  --sch-selection: #2563eb;
+  --wave-trace-1: #2563eb;
+  --wave-trace-2: #dc2626;
+  --wave-trace-3: #0e9f6e;
+  --wave-trace-4: #d97706;
+  --wave-trace-5: #7c3aed;
+  --wave-trace-6: #0891b2;
+}
+
+[data-theme="virtuoso-dark"] {
+  color-scheme: dark;
+  --ui-bg-app: #080d17;
+  --ui-bg-panel: #0f1625;
+  --ui-bg-elevated: #162033;
+  --ui-bg-hover: #1b2740;
+  --ui-bg-active: #1c3155;
+  --ui-border: #22314d;
+  --ui-border-strong: #2f4366;
+  --ui-text-primary: #e8eefb;
+  --ui-text-muted: #93a4c0;
+  --ui-text-faint: #64748b;
+  --ui-accent: #38bdf8;
+  --ui-accent-hover: #0ea5e9;
+  --ui-accent-soft: rgba(56, 189, 248, 0.14);
+  --ui-accent-contrast: #06121f;
+  --ui-success: #34d399;
+  --ui-warn: #fbbf24;
+  --ui-danger: #fb7185;
+  --ui-topbar-bg: #0c1322;
+  --ui-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
+
+  --canvas-bg: #0a1020;
+  --canvas-grid-dot: #1c2a45;
+  --canvas-grid-major: #2a3d61;
+  --sch-wire: #7dd3fc;
+  --sch-wire-selected: #facc15;
+  --sch-junction: #7dd3fc;
+  --sch-device-stroke: #e2e8f0;
+  --sch-device-fill: #0f172a;
+  --sch-pin: #fb7185;
+  --sch-pin-hot: #facc15;
+  --sch-label: #e0f2fe;
+  --sch-value: #94a3b8;
+  --sch-selection: #facc15;
+  --wave-trace-1: #38bdf8;
+  --wave-trace-2: #fb7185;
+  --wave-trace-3: #34d399;
+  --wave-trace-4: #fbbf24;
+  --wave-trace-5: #c084fc;
+  --wave-trace-6: #22d3ee;
+}
+
+[data-theme="phosphor-crt"] {
+  color-scheme: dark;
+  --ui-bg-app: #030b07;
+  --ui-bg-panel: #07140d;
+  --ui-bg-elevated: #0d2317;
+  --ui-bg-hover: #11301f;
+  --ui-bg-active: #144027;
+  --ui-border: #17462d;
+  --ui-border-strong: #226240;
+  --ui-text-primary: #dcfce7;
+  --ui-text-muted: #86efac;
+  --ui-text-faint: #4d9c6d;
+  --ui-accent: #22c55e;
+  --ui-accent-hover: #16a34a;
+  --ui-accent-soft: rgba(34, 197, 94, 0.16);
+  --ui-accent-contrast: #04110a;
+  --ui-success: #4ade80;
+  --ui-warn: #fde047;
+  --ui-danger: #fb923c;
+  --ui-topbar-bg: #06120c;
+  --ui-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
+
+  --canvas-bg: #04110a;
+  --canvas-grid-dot: #133a26;
+  --canvas-grid-major: #1e5739;
+  --sch-wire: #22c55e;
+  --sch-wire-selected: #fde047;
+  --sch-junction: #4ade80;
+  --sch-device-stroke: #bbf7d0;
+  --sch-device-fill: #05170e;
+  --sch-pin: #fb923c;
+  --sch-pin-hot: #fde047;
+  --sch-label: #86efac;
+  --sch-value: #4ade80;
+  --sch-selection: #fde047;
+  --wave-trace-1: #22c55e;
+  --wave-trace-2: #fde047;
+  --wave-trace-3: #38bdf8;
+  --wave-trace-4: #fb923c;
+  --wave-trace-5: #e879f9;
+  --wave-trace-6: #2dd4bf;
+}
+
+[data-theme="solarized-blueprint"] {
+  color-scheme: light;
+  --ui-bg-app: #eee8d5;
+  --ui-bg-panel: #fdf6e3;
+  --ui-bg-elevated: #f3edd9;
+  --ui-bg-hover: #ece5cf;
+  --ui-bg-active: #e4ddc5;
+  --ui-border: #d6cfb9;
+  --ui-border-strong: #bdb59c;
+  --ui-text-primary: #073642;
+  --ui-text-muted: #586e75;
+  --ui-text-faint: #8a9a9e;
+  --ui-accent: #268bd2;
+  --ui-accent-hover: #1e73b0;
+  --ui-accent-soft: rgba(38, 139, 210, 0.14);
+  --ui-accent-contrast: #fdf6e3;
+  --ui-success: #859900;
+  --ui-warn: #b58900;
+  --ui-danger: #dc322f;
+  --ui-topbar-bg: #f7f0dc;
+  --ui-shadow: 0 8px 26px rgba(7, 54, 66, 0.16);
+
+  --canvas-bg: #fdf6e3;
+  --canvas-grid-dot: #d8d0b8;
+  --canvas-grid-major: #b3ab93;
+  --sch-wire: #1f6f9e;
+  --sch-wire-selected: #cb4b16;
+  --sch-junction: #2aa198;
+  --sch-device-stroke: #073642;
+  --sch-device-fill: #fdf6e3;
+  --sch-pin: #dc322f;
+  --sch-pin-hot: #cb4b16;
+  --sch-label: #073642;
+  --sch-value: #586e75;
+  --sch-selection: #cb4b16;
+  --wave-trace-1: #268bd2;
+  --wave-trace-2: #d33682;
+  --wave-trace-3: #859900;
+  --wave-trace-4: #b58900;
+  --wave-trace-5: #6c71c4;
+  --wave-trace-6: #2aa198;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 13px;
+  background: var(--ui-bg-app);
+  color: var(--ui-text-primary);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+input,
+select,
+textarea {
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  outline: none;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft);
+}
+
+::selection {
+  background: var(--ui-accent-soft);
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ui-border-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-text-faint);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}

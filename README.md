@@ -1,0 +1,94 @@
+# AttriNano Devices — Schematic Studio
+
+Browser-based schematic capture, netlist synthesis, transient simulation, and design-control traceability workspace by **AttriNano Devices**.
+
+Everything runs in the browser: there is no backend and no runtime network access. Saves, published snapshots, traceability overrides, and preferences stay on the local device.
+
+## Capabilities
+
+- **Gallery** — built-in reference circuits with live thumbnails, search and difficulty filters, locally published snapshots, saved projects, and entry points to open or study a circuit.
+- **Editor shell** — menu bar, tool ribbon, document tabs, component library, Netlist / Inspector / Study / Simulate right panel, waveform plotter, and status bar.
+- **Schematic canvas** — 20 px dot grid with 10 px snap, orthogonal wire routing, drag, rotate, delete, pan/zoom, text notes, and live placement preview.
+- **Component library** — NMOS/PMOS MOSFETs, NPN/PNP BJTs, diodes, R/C/L passives, DC and waveform sources, supplies, ground, ports, terminals, no-connects, probes, and an ideal op-amp.
+- **Netlist synthesis** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models.
+- **Transient simulation** — in-browser modified-nodal-analysis engine in a Web Worker and a multi-trace waveform panel.
+- **Design Controls** — reusable controlled blocks, requirements, verification evidence, risk items with RPN, change history, a computed traceability matrix, local status overrides, standalone block simulation, and CSV / Markdown exports.
+- **Circuit index** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples.
+- **Local-first storage** — IndexedDB for saved documents, `localStorage` for published circuits, profile, theme, and traceability overrides; JSON import/export, PNG export, and netlist download.
+- **Four themes** — `razavi-light` (default paper), `virtuoso-dark`, `phosphor-crt`, and `solarized-blueprint`.
+
+## Simulation engine
+
+`runTransient(netlist)` in `src/sim/engine.ts` is the single simulation seam; the Web Worker is a thin adapter around it.
+
+| Element | Support |
+| --- | --- |
+| Resistors, capacitors, inductors | Linear R/L; capacitors and inductors with backward-Euler companions |
+| Independent sources (V, I) | `DC`, `SIN(Voff Vamp Freq [Td [Theta [Phi]]])`, `PULSE` (Studio shorthand `PULSE(low high frequency)` and full SPICE `PULSE(V1 V2 [Td [Tr [Tf [Pw [Per]]]]])`), `PWL`, `EXP` |
+| Controlled sources | `E` (VCVS), `G` (VCCS), `F` (CCCS), `H` (CCVS) |
+| Op-amp | `X… inp inn out AN_OPAMP [gain=…]` solved natively; the exported `.subckt AN_OPAMP … .ends` macro body is ignored so its internal node names cannot collide with circuit nodes |
+| MOSFETs | Square-law NMOS/PMOS with triode and saturation regions, channel-length modulation, and `W`/`L`/`M` sizing; fixed-point linearised per time step |
+| Diodes | PN junction exponential, Newton-linearised per iteration |
+| BJTs | NPN/PNP Ebers-Moll transport model (IS = 1e-15, BF = 100 NPN / 60 PNP, BR = 1), Newton-linearised per time step |
+
+Solves a dense system with Gaussian elimination and partial pivoting. `.tran` reads step and stop time; `.print tran v(node)…` selects up to eight traces and `v(*)` selects up to seven named nodes. Empty netlists, missing ground, singular matrices, and current-controlled sources with an unknown controlling source fail with clear messages.
+
+**Scope:** the engine is a compact teaching and design-review simulator. MOS/BJT results are indicative, not silicon-accurate (no Early effect, parasitic capacitances, or base resistance), and exported foundry model cards are not interpreted. AC/DC sweep, noise, and harmonic-balance analyses are out of scope. See `docs/adr/0003-compact-transient-engine.md`.
+
+## Design controls and traceability
+
+The **Design Controls** view applies design-history practice inspired by ISO 13485 to reusable circuit blocks under `src/blocks/`:
+
+- **11 controlled blocks** with revision, owner, maturity (`concept` → `schematic` → `simulated` → `verified` → `frozen`), ports, parameters, process note, optional standalone bench source, and schematic.
+- **Records** — 15 requirements (`UR-###` / `DR-###`), 15 verification items (`VE-###`), 11 risk items with severity × occurrence × detection, and 12 change-history entries.
+- **Traceability** — `buildMatrix`, `findGaps`, `summarize`, and `rollUpBlock` compute coverage (`covered` / `partial` / `gap`), blocking findings, follow-ups, risk bands, and maturity distribution. The shipped catalog has zero open items, asserted by tests.
+- **Local overrides** — requirement status, verification status, and added draft requirements are layered over immutable built-ins, persisted under `attrinano_trace_overrides`, and resettable.
+- **Exports** — design-control report (`attrinano-design-controls.md`) and matrix CSV (`attrinano-traceability-matrix.csv`).
+
+This is a traceability workflow for design reviews, not a certified quality-management system. See `docs/adr/0005-design-controls-traceability.md`.
+
+## Development
+
+Requires Node 20+.
+
+```
+npm install
+npm run dev        # local dev server
+npm run typecheck  # strict TypeScript, no emit
+npm test           # Vitest suite
+npm run verify     # typecheck + tests + production build
+npm run release    # verify + package the static site zip
+npm run preview    # serve dist/ locally
+```
+
+Output goes to `dist/`. The build emits `404.html` and `.nojekyll` for static hosting, and `npm run release` writes a deterministic archive to `release/attrinano-schematic-studio-<version>.zip`.
+
+## Publishing
+
+- **GitHub Pages** — `.github/workflows/deploy-gh-pages.yml` runs typecheck, tests, build, and deploys `dist/` on every push to `main` (also runnable manually).
+- **Human-run wizard** — `bash scripts/publish-wizard.sh <owner>/<repo>` verifies the release, creates a **fresh** repository with the GitHub CLI, pushes `main`, and enables Pages. The agent sandbox cannot create accounts or hold credentials.
+- **Any static host** — upload the contents of `dist/` or the release zip.
+- **Repository hygiene** — publish into a clean repository with a single fresh history. Never push this tree onto a repository that still carries earlier, incompatible license history.
+
+## Architecture
+
+| Path | Responsibility |
+| --- | --- |
+| `src/model/` | Domain types, component catalog, geometry helpers |
+| `src/render/` | Canvas glyph drawing |
+| `src/canvas/` | Controlled interactive schematic canvas |
+| `src/netlist/` | Topological net extraction, circuit check, SPICE/Spectre export |
+| `src/sim/` | Transient MNA engine and tests |
+| `src/worker/` | Web Worker adapter and async client |
+| `src/editor/` | Pure workspace reducer, editing commands, document file format |
+| `src/storage/` | IndexedDB/localStorage adapters, publish and download helpers |
+| `src/blocks/` | Design blocks, design records, traceability functions |
+| `src/data/` | Built-in examples and circuit index |
+| `src/theme/`, `src/styles/` | Theme providers, tokens, and stylesheets |
+| `src/ui/`, `src/app/` | React views, panels, modals, and the app shell |
+
+Domain vocabulary lives in `GLOSSARY.md`; decisions are recorded in `docs/adr/`.
+
+## License
+
+MIT © 2026 AttriNano Devices. See [LICENSE](./LICENSE).
