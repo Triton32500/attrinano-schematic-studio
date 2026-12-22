@@ -28,12 +28,17 @@ Domain language for the Studio. Use these terms exactly in code, UI copy, tests,
 - **Workspace** — the set of open documents and which one is active. The workspace is not itself saved; documents are.
 - **Library** (or **shelf**) — the left panel listing the component catalog, grouped by category, with search.
 - **Inspector** — the right-panel view for editing the selected component's/note's properties.
-- **Netlist panel** — the right-panel tab showing the synthesized netlist for the active document, its format and process, and the circuit-check banner.
+- **Netlist panel** — the right-panel tab showing the synthesized netlist for the active document, its format and process, the circuit-check banner, the editable **component value table**, and the **deck editor**.
+- **Component value table** — the list of the active schematic's components in the Netlist panel, with reference, type, and an inline value editor per part. Choosing a reference selects that component on the canvas.
+- **Editable deck** (or **deck override**) — hand-edited netlist text for an open document. The generated netlist remains its base; the override is ephemeral (cleared when the document closes) and is flagged **stale** when the schematic or testbench settings change after editing. It is copied, exported, and — in flat SPICE format — simulated in place of the generated deck.
+- **Apply values to schematic** — parsing the edited deck's element lines (`src/netlist/deckEdit.ts`) and writing matching R/C/L, source/waveform, MOS `W`/`L`/`M`, and op-amp gain values back onto the schematic. Deck elements with no schematic counterpart are reported in the **unmatched** list and remain in the edited deck only.
 - **Inspector** — the right-panel tab for editing the active document's metadata and the selected component's, wire's, or note's properties. (See above.)
-- **Study panel** — the right-panel tab showing the engineering breakdown of the active example document or reusable block.
+- **Study panel** — the right-panel tab showing the engineering breakdown of the active example document or reusable block, with a link to its full circuit guide.
+- **Circuit guide** — the long-form reading page for a built-in example: schematic anatomy, part-by-part roles, step-by-step operation, equations, applications, speed and transition limits, design checklist, common mistakes, FAQ, and related topics. Guides are bundled original content (`src/data/guides.ts`) with no network assets.
 - **Simulate panel** — the right-panel tab holding transient settings (step, stop time), the Run control, run statistics, and the waveform panel.
 - **Status bar** — the bottom strip: transient message, save state, document counts (components, wires, nets, pins), circuit-check chip, simulation state, shortcut hint, and the "Local only" badge.
-- **View** — one of the top-level destinations: **Gallery**, **Editor**, **Design Controls**, or **Learn**.
+- **View** — one of the top-level destinations: **Gallery**, **Editor**, **Design Controls**, **Learn**, or the contextual **Circuit guide** page.
+- **Theme** — one of five palettes: **White** (default), **Grey**, **Dark Red**, **Green**, or **Blue**. CSS variables drive both chrome and canvas. Stored under `an_theme`; an unknown saved id falls back to White.
 - **Project info** — the summary of the active document: counts of components, wires, nets, and pins, plus process, format, and save state.
 - **Local profile** — the optional display name stored in this browser for published snapshots. It is not an account.
 
@@ -44,12 +49,12 @@ Domain language for the Studio. Use these terms exactly in code, UI copy, tests,
 - **Process** — the target technology preset supplying model names, library header, and default device sizing (SKY130, IHP SG13G2, or the generic AttriNano reference models).
 - **Format** — the netlist dialect: flat **SPICE**, **SPICE subcircuit**, or **Spectre**.
 - **Circuit check** — a static review of the schematic reporting errors (e.g. an unwired port) and warnings (floating pins, missing ground, duplicate designators). A document is **checked** after a review and **not checked** after any schematic edit.
-- **Testbench** — the in-browser transient simulation of the active document's flat SPICE netlist. Simulation always runs the flat SPICE dialect, whatever display format the document has chosen.
+- **Testbench** — the in-browser transient simulation of the active document's flat SPICE netlist. Simulation always runs the flat SPICE dialect, whatever display format the document has chosen. When an edited deck is active in flat SPICE format, that deck is simulated (with the testbench `.tran` applied) instead of the generated text.
 - **Transient engine** — the MNA solver in the Web Worker: linear R/C/L with backward-Euler companions; independent DC/SIN/PULSE/PWL/EXP sources; linear controlled sources E (VCVS), G (VCCS), F (CCCS) and H (CCVS); ideal op-amps; square-law MOSFETs; PN diodes; and NPN/PNP bipolar transistors (Ebers-Moll transport model). The exported `AN_OPAMP` macro body is skipped because op-amps are solved natively. Scope and limits are recorded in ADR-0003.
 - **Simulation run** — one execution of the transient engine producing **waveforms** (time series of node voltages) and run stats. A run is not stored in the document; it is kept per open tab for the session.
 - **Waveform panel** — the plot area shown when a simulation run has produced waveforms, with a trace legend that can hide or show individual waveforms.
 - **Breakdown** — the original AttriNano engineering study attached to an example: overview, operating principle, key equations, use cases, drawbacks, and design tips.
-- **Example circuit** — a built-in, fully wired reference schematic shipped with its breakdown.
+- **Example circuit** — a built-in, fully wired reference schematic shipped with its breakdown (and, for all seven built-ins, a circuit guide). The **I2C open-drain bus driver** example models one shared bus line with its pull-up and lumped bus capacitance.
 - **Circuit index** — the curated learning catalog of analog/mixed-signal topics, each optionally linked to an example circuit.
 
 ## Design controls and traceability

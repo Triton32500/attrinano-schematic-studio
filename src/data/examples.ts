@@ -252,6 +252,54 @@ function buildCmosInverter(): Schematic {
 }
 
 /* ------------------------------------------------------------------ */
+/*  7. I2C open-drain bus driver                                       */
+/* ------------------------------------------------------------------ */
+
+function buildI2cOpenDrain(): Schematic {
+  const { C, W, T } = builder();
+  // VSUP feeds the VDD rail. RPU is the only pull-up; M1 is the open-drain
+  // pulldown; CBUS models the shared bus capacitance; SDA is the bus port.
+  return {
+    components: [
+      C("V", "VSUP", 100, 120, { value: "3.3" }),
+      C("GND", "", 100, 220),
+      C("VDD", "", 360, 60),
+      C("R", "RPU", 360, 130, { value: "4.7k", rot: 1 }),
+      C("NMOS", "M1", 360, 280, { value: "W=10u L=1u" }),
+      C("VPULSE", "VIN", 220, 330, { value: "PULSE(0 3.3 100k)" }),
+      C("C", "CBUS", 470, 300, { value: "100p", rot: 1 }),
+      C("GND", "", 390, 380),
+      C("GND", "", 220, 420),
+      C("GND", "", 470, 380),
+      C("PORT", "SDA", 560, 230),
+    ],
+    wires: [
+      // supply rail: VSUP+ to the VDD rail symbol
+      W([100, 70], [100, 60], [360, 60]),
+      // VSUP- to ground
+      W([100, 170], [100, 220]),
+      // VDD rail to the pull-up top pin
+      W([360, 60], [360, 90]),
+      // pull-up bottom to M1 drain, SDA node
+      W([360, 170], [360, 230], [390, 230]),
+      // M1 source to ground
+      W([390, 330], [390, 380]),
+      // M1 gate to the input pulse source
+      W([310, 280], [220, 280]),
+      // input source return to ground
+      W([220, 380], [220, 420]),
+      // SDA node to the bus capacitor
+      W([390, 230], [470, 230], [470, 260]),
+      // bus capacitor return to ground
+      W([470, 340], [470, 380]),
+      // SDA node to the named port
+      W([470, 230], [560, 230]),
+    ],
+    texts: [T(80, 500, "I2C open-drain driver · RPU = 4.7 kΩ · CBUS = 100 pF · rise time ≈ 0.847·RPU·CBUS ≈ 400 ns · M1 only pulls low")],
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Exported library                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -489,6 +537,51 @@ export const EXAMPLE_CIRCUITS: ExampleCircuit[] = [
         "Set (W/L)p / (W/L)n ≈ 2–3 for a symmetric trip point.",
         "Simulate with a 1 kHz pulse to watch the output slew through the switching threshold.",
         "Insert a tapered buffer when driving large capacitive loads.",
+      ],
+    },
+  },
+  {
+    id: "i2c-open-drain",
+    title: "I2C Open-Drain Bus Driver",
+    category: "Digital & Mixed-Signal",
+    tagline: "One pull-up, one pulldown, and a wired-AND data line",
+    description:
+      "An open-drain NMOS driver with a pull-up resistor and lumped bus capacitance: the physical layer behind I2C, SMBus, and shared interrupt lines.",
+    schematic: buildI2cOpenDrain(),
+    sim: { step: "100n", stop: "20u" },
+    breakdown: {
+      overview:
+        "An open-drain stage can only pull a line low; a single pull-up resistor restores the high level. That asymmetry turns a shared wire into a safe wired-AND bus, where any device may assert a low without ever fighting another driver. This example models one I2C data line with its pull-up and bus capacitance so you can watch the RC rising edge and the transistor-driven falling edge.",
+      principle: [
+        "When VIN is low, M1 is off and RPU pulls SDA to VDD; the bus idles high through the resistor alone.",
+        "When VIN is high, M1 turns on and sinks the pull-up current, pulling SDA low. The driver never sources current into the bus.",
+        "When M1 releases, RPU charges CBUS exponentially; the 0-to-high transition is an RC rise set by RPU × CBUS.",
+        "Because every device only pulls low, the line is the logical AND of all drivers: any low wins, which also enables arbitration and clock stretching.",
+      ],
+      equations: [
+        { label: "Rise time (30–70 %)", expr: "tr ≈ 0.847 · RPU · CBUS" },
+        { label: "Rise time (10–90 %)", expr: "tr ≈ 2.2 · RPU · CBUS" },
+        { label: "Low-state sink current", expr: "IOL ≈ (VDD − VOL) / RPU" },
+        { label: "Pull-up power while low", expr: "P ≈ VDD² / RPU" },
+        { label: "Fall time (device limited)", expr: "tf ≈ 2.2 · RON,M1 · CBUS" },
+      ],
+      useCases: [
+        "I2C, SMBus, and PMBus clock and data lines",
+        "Wired-OR interrupt, reset, and fault lines",
+        "Bidirectional level shifting between voltage domains",
+        "Shared open-drain buses in hot-swap and backplane systems",
+      ],
+      drawbacks: [
+        "Rising edges are slow and capacitive-load dependent; the bus length and device count are strictly limited",
+        "The pull-up burns static power whenever the bus is held low",
+        "Too small a pull-up raises VOL and sink current; too large a pull-up misses rise-time limits",
+        "A single stuck-low device can hold the whole bus down and needs a recovery sequence",
+      ],
+      designTips: [
+        "Choose RPU from the rise-time budget first: RPU ≤ tr,max / (0.847 · CBUS).",
+        "Then check the low-state budget: RPU ≥ (VDD − VOL,max) / IOL,max.",
+        "Fit the pull-up on one board only; two parallel pull-ups halve the effective resistance and double the low-state current.",
+        "Simulate maximum CBUS, minimum RPU and minimum RPU tolerance as separate corners.",
       ],
     },
   },

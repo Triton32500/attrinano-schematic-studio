@@ -130,8 +130,8 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
           <button
             key={v.id}
             type="button"
-            className={`nav-btn${p.view === v.id ? " is-active" : ""}`}
-            aria-current={p.view === v.id ? "page" : undefined}
+            className={`nav-btn${p.view === v.id || (p.view === "guide" && v.id === "learn") ? " is-active" : ""}`}
+            aria-current={p.view === v.id || (p.view === "guide" && v.id === "learn") ? "page" : undefined}
             onClick={() => p.onView(v.id)}
             title={v.label}
           >

@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { CIRCUIT_INDEX, INDEX_CATEGORIES, INDEX_LEVELS, type CircuitTopic } from "../data/circuitIndex";
+import { getGuide } from "../data/guides";
 import { Icon } from "./icons";
 
 export interface LearnViewProps {
   onOpenExample: (id: string) => void;
+  onOpenGuide: (id: string) => void;
 }
 
 function levelClass(level: CircuitTopic["level"]): string {
@@ -12,7 +14,7 @@ function levelClass(level: CircuitTopic["level"]): string {
   return "badge-neutral";
 }
 
-export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample }) => {
+export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample, onOpenGuide }) => {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("All");
   const [level, setLevel] = useState<string>("All");
@@ -29,6 +31,7 @@ export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample }) => {
   }, [query, category, level]);
 
   const exampleCount = CIRCUIT_INDEX.filter((t) => t.exampleId).length;
+  const guideCount = CIRCUIT_INDEX.filter((t) => t.exampleId && getGuide(t.exampleId)).length;
 
   return (
     <div className="page learn-page">
@@ -37,9 +40,24 @@ export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample }) => {
         <h1>Analog and mixed-signal building blocks</h1>
         <p className="page-lead">
           {CIRCUIT_INDEX.length} original reference notes across {INDEX_CATEGORIES.length} areas of analog design. {exampleCount} topics
-          include a worked schematic you can open in the editor, simulate, and study equation by equation.
+          include a worked schematic you can open in the editor, simulate, and study equation by equation. {guideCount} have a
+          long-form circuit guide covering parts, applications, speed and transition limits.
         </p>
       </header>
+
+      <div className="learn-guide-banner">
+        <div className="learn-guide-banner-copy">
+          <span className="eyebrow">Circuit guides</span>
+          <strong>Understand each circuit, part by part</strong>
+          <p>
+            How to read the schematic, what every part does, real applications, and the physical limits that bound speed and
+            edge rates — including an in-depth I2C open-drain guide.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenGuide("i2c-open-drain")}>
+          <Icon name="book" size={13} /> Read the I2C open-drain guide
+        </button>
+      </div>
 
       <div className="learn-controls">
         <div className="filter-group">
@@ -108,9 +126,16 @@ export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample }) => {
                 <p className="topic-summary">{topic.summary}</p>
                 <div className="card-foot">
                   {topic.exampleId ? (
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenExample(topic.exampleId!)}>
-                      Open worked example <Icon name="external" size={12} />
-                    </button>
+                    <>
+                      {getGuide(topic.exampleId) && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenGuide(topic.exampleId!)}>
+                          <Icon name="book" size={12} /> Read guide
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenExample(topic.exampleId!)}>
+                        Open worked example <Icon name="external" size={12} />
+                      </button>
+                    </>
                   ) : (
                     <span className="topic-note">Reference note · draw it in the editor to experiment</span>
                   )}

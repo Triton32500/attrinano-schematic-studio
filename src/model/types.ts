@@ -127,6 +127,8 @@ export interface ExampleCircuit {
   description: string;
   schematic: Schematic;
   breakdown: Breakdown;
+  /** Suggested transient testbench settings when the example is opened. */
+  sim?: { step: string; stop: string };
   repoLink?: string;
   repoLabel?: string;
 }

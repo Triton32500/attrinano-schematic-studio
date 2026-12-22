@@ -791,6 +791,219 @@
   white-space: nowrap;
 }
 
+/* --------------------------- netlist editing blocks --------------------------- */
+
+.netlist-section {
+  gap: 10px;
+}
+
+.netlist-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-panel);
+}
+
+.netlist-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.netlist-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-text-primary);
+}
+
+.netlist-block-title svg {
+  color: var(--ui-accent);
+  flex: 0 0 auto;
+}
+
+.netlist-block-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ui-text-faint);
+}
+
+.netlist-block-foot svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.search-field-sm {
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.part-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 228px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+}
+
+.part-row {
+  display: grid;
+  grid-template-columns: minmax(54px, 0.95fr) 46px minmax(0, 1.45fr);
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--ui-border);
+  transition: background 0.1s ease;
+}
+
+.part-row:last-child {
+  border-bottom: 0;
+}
+
+.part-row:hover {
+  background: var(--ui-bg-hover);
+}
+
+.part-row.is-selected {
+  background: var(--ui-accent-soft);
+}
+
+.part-ref {
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+  color: var(--ui-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part-ref:hover {
+  text-decoration: underline;
+}
+
+.part-type {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-panel);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.part-value-input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  background: var(--ui-bg-panel);
+}
+
+.part-fixed {
+  font-size: 11px;
+  color: var(--ui-text-faint);
+}
+
+.part-empty {
+  padding: 14px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--ui-border-strong);
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--ui-text-muted);
+}
+
+.netlist-editor {
+  display: block;
+  width: 100%;
+  min-height: 210px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ui-text-primary);
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.netlist-editor:focus {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft);
+}
+
+.netlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.study-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-app {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+}
+
+.study-app strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+
+.study-app span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+
+.study-guide-btn {
+  align-self: flex-start;
+}
+
 @media (max-width: 1180px) {
   .right-panel {
     flex-basis: 358px;

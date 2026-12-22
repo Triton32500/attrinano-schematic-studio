@@ -1,23 +1,31 @@
 import React from "react";
-import { THEMES, ThemeId, useTheme } from "./ThemeContext";
+import { THEMES, THEME_SWATCH, ThemeId, useTheme } from "./ThemeContext";
 
+/** Five-swatch theme picker: White, Grey, Dark Red, Green, Blue. */
 export const ThemeSwitcher: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const { theme, setTheme } = useTheme();
   return (
-    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--ui-text-muted)" }}>
-      {!compact && <span>Theme</span>}
-      <select
-        aria-label="Theme"
-        value={theme}
-        onChange={(e) => setTheme(e.target.value as ThemeId)}
-        style={{ height: 26, padding: "0 6px", fontSize: 11.5 }}
-      >
-        {THEMES.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className={`theme-switcher${compact ? " is-compact" : ""}`} role="group" aria-label="Theme">
+      {!compact && <span className="theme-switcher-label">Theme</span>}
+      <div className="theme-swatches">
+        {THEMES.map((t) => {
+          const active = theme === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              className={`theme-swatch${active ? " is-active" : ""}`}
+              style={{ ["--swatch" as string]: THEME_SWATCH[t.id] }}
+              aria-label={`${t.label} theme`}
+              aria-pressed={active}
+              title={`${t.label} theme`}
+              onClick={() => setTheme(t.id as ThemeId)}
+            >
+              <span className="theme-swatch-dot" aria-hidden="true" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 };

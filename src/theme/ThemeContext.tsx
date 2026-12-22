@@ -1,14 +1,29 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { RenderPalette } from "../render/draw";
 
-export type ThemeId = "razavi-light" | "virtuoso-dark" | "phosphor-crt" | "solarized-blueprint";
+export type ThemeId = "white" | "grey" | "dark-red" | "green" | "blue";
 
 export const THEMES: { id: ThemeId; label: string }[] = [
-  { id: "razavi-light", label: "Razavi Light" },
-  { id: "virtuoso-dark", label: "Virtuoso Midnight" },
-  { id: "phosphor-crt", label: "Phosphor CRT" },
-  { id: "solarized-blueprint", label: "Solarized Blueprint" },
+  { id: "white", label: "White" },
+  { id: "grey", label: "Grey" },
+  { id: "dark-red", label: "Dark Red" },
+  { id: "green", label: "Green" },
+  { id: "blue", label: "Blue" },
 ];
+
+/** Representative swatch colour for the theme picker. */
+export const THEME_SWATCH: Record<ThemeId, string> = {
+  white: "#ffffff",
+  grey: "#dfe3e8",
+  "dark-red": "#b91c1c",
+  green: "#16a34a",
+  blue: "#2563eb",
+};
+
+/** Resolve a stored theme id; anything unknown (including removed legacy ids) becomes White. */
+export function resolveThemeId(saved: string | null | undefined): ThemeId {
+  return saved && THEMES.some((t) => t.id === saved) ? (saved as ThemeId) : "white";
+}
 
 function readPalette(): RenderPalette {
   const s = getComputedStyle(document.documentElement);
@@ -47,10 +62,7 @@ interface ThemeCtx {
 const ThemeContext = createContext<ThemeCtx | null>(null);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<ThemeId>(() => {
-    const saved = localStorage.getItem("an_theme") as ThemeId | null;
-    return saved && THEMES.some((t) => t.id === saved) ? saved : "razavi-light";
-  });
+  const [theme, setThemeState] = useState<ThemeId>(() => resolveThemeId(localStorage.getItem("an_theme")));
   const [palette, setPalette] = useState<RenderPalette>(() => readPalette());
 
   useEffect(() => {

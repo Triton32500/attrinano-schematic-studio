@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { EXAMPLE_CATEGORIES, EXAMPLE_CIRCUITS } from "../data/examples";
+import { getGuide } from "../data/guides";
 import { DESIGN_BLOCKS } from "../blocks/blockCatalog";
 import { REQUIREMENTS, RISKS, VERIFICATIONS } from "../blocks/designRecords";
 import { summarize } from "../blocks/traceability";
@@ -21,6 +22,7 @@ export interface GalleryViewProps {
   onOpenEditor: () => void;
   onOpenControls: () => void;
   onOpenLearn: () => void;
+  onOpenGuide: (exampleId: string) => void;
 }
 
 const CONTROLS_SUMMARY = summarize(REQUIREMENTS, DESIGN_BLOCKS, VERIFICATIONS, RISKS);
@@ -122,7 +124,7 @@ export const GalleryView: React.FC<GalleryViewProps> = (p) => {
         <div className="section-head">
           <div>
             <h2>Built-in examples</h2>
-            <p>Open a worked circuit, run it, and read its operating principle in the Study tab.</p>
+            <p>Open a worked circuit, edit its values or netlist, run it, and read the long-form guide for parts, applications, and timing limits.</p>
           </div>
           <label className="search-field search-wide">
             <Icon name="search" size={13} />
@@ -177,6 +179,11 @@ export const GalleryView: React.FC<GalleryViewProps> = (p) => {
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => p.onOpenExample(ex.id)}>
                         Open in editor <Icon name="external" size={12} />
                       </button>
+                      {getGuide(ex.id) && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => p.onOpenGuide(ex.id)}>
+                          <Icon name="book" size={12} /> Read guide
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>

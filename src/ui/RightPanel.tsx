@@ -9,9 +9,28 @@ import type { FormatId, ProcessId } from "../model/types";
 import type { SimResult } from "../worker/spiceClient";
 import { WaveformPlotter, formatWaveformValue } from "../waveform/WaveformPlotter";
 import { useTheme } from "../theme/ThemeContext";
+import { getGuide } from "../data/guides";
 import { Icon } from "./icons";
+import type { CompType } from "../model/types";
 
 export type RightTab = "netlist" | "inspect" | "study" | "simulate";
+
+/** Component types whose `value` field maps onto an exported netlist parameter. */
+const VALUE_TYPES = new Set<CompType>([
+  "R",
+  "C",
+  "L",
+  "V",
+  "I",
+  "VSIN",
+  "VPULSE",
+  "ISIN",
+  "BATTERY",
+  "BIAS",
+  "NMOS",
+  "PMOS",
+  "OPAMP",
+]);
 
 export interface SimEntry {
   status: "running" | "ok" | "error";
@@ -27,12 +46,19 @@ export interface RightPanelProps {
   doc: CircuitDocument;
   schematic: Schematic;
   check: SchematicCheck;
+  /** Generated netlist for the current schematic and settings. */
   netlist: string;
+  /** Edited deck for the active document, or null while the generated deck is shown. */
+  deckOverride: { text: string; stale: boolean } | null;
+  onDeckChange: (text: string | null) => void;
+  /** Parse the edited deck and write matching element values back to the schematic. */
+  onApplyDeck: () => void;
   tab: RightTab;
   onTab: (tab: RightTab) => void;
   selection: Selection;
   onCommit: (next: Schematic) => void;
   onSetMeta: (patch: Partial<Pick<CircuitDocument, "name" | "process" | "format" | "description">>) => void;
+  onSelectComponent: (id: string) => void;
   onDeleteSelection: () => void;
   onRotateSelection: () => void;
   onCopyNetlist: () => void;
@@ -47,6 +73,7 @@ export interface RightPanelProps {
   onTranStop: (v: string) => void;
   onSimulate: () => void;
   onOpenBlock: (blockId: string) => void;
+  onOpenGuide: (exampleId: string) => void;
   onGoGallery: () => void;
   onGoControls: () => void;
 }
@@ -119,6 +146,46 @@ const DraftField: React.FC<{
   );
 };
 
+/** Compact inline value editor used by the component table in the Netlist tab. */
+const PartValueField: React.FC<{
+  value: string;
+  placeholder?: string;
+  label: string;
+  onCommit: (value: string) => void;
+}> = ({ value, placeholder, label, onCommit }) => {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    const next = draft.trim();
+    if (next !== value) onCommit(next);
+  };
+
+  return (
+    <input
+      className="input input-sm mono part-value-input"
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      aria-label={label}
+      title={`${label} — press Enter to apply, Esc to cancel`}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          setDraft(value);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+};
+
 /* --------------------------------- panel --------------------------------- */
 
 const TAB_LABELS: { id: RightTab; label: string }[] = [
@@ -133,10 +200,15 @@ const MAX_MESSAGES = 6;
 export const RightPanel: React.FC<RightPanelProps> = (p) => {
   const { palette } = useTheme();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [partQuery, setPartQuery] = useState("");
 
   useEffect(() => {
     setHidden(new Set());
   }, [p.sim?.ranAt]);
+
+  useEffect(() => {
+    setPartQuery("");
+  }, [p.doc.id]);
 
   const sel = p.selection;
   const selComp = sel && sel.kind === "component" ? p.schematic.components.find((c) => c.id === sel.id) ?? null : null;
@@ -154,6 +226,7 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
 
   const example = p.doc.exampleId ? EXAMPLE_CIRCUITS.find((e) => e.id === p.doc.exampleId) ?? null : null;
   const block = p.doc.blockId ? getBlock(p.doc.blockId) ?? null : null;
+  const guide = getGuide(example?.id ?? block?.exampleId);
 
   const toggleTrace = (name: string) => {
     setHidden((prev) => {
@@ -166,10 +239,28 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
 
   /* ------------------------------- netlist ------------------------------- */
 
+  const setComponentValue = (id: string, value: string) => {
+    p.onCommit({
+      ...p.schematic,
+      components: p.schematic.components.map((c) => (c.id === id ? { ...c, value } : c)),
+    });
+  };
+
   const renderNetlist = () => {
     const allMessages = [...p.check.errors.map((m) => ({ kind: "error" as const, m })), ...p.check.warnings.map((m) => ({ kind: "warn" as const, m }))];
+    const deckText = p.deckOverride ? p.deckOverride.text : p.netlist;
+    const edited = !!p.deckOverride;
+    const stale = !!p.deckOverride?.stale;
+    const canApply = p.doc.format === "spice" || p.doc.format === "subckt";
+    const components = p.schematic.components;
+    const q = partQuery.trim().toLowerCase();
+    const visibleParts = q
+      ? components.filter((c) => `${c.name} ${c.type} ${c.value}`.toLowerCase().includes(q))
+      : components;
+    const selectedId = p.selection?.kind === "component" ? p.selection.id : null;
+
     return (
-      <div className="right-section">
+      <div className="right-section netlist-section">
         <div className="netlist-tools">
           <label className="mini-field">
             <span>Format</span>
@@ -234,18 +325,155 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
           </div>
         )}
 
-        <pre className="netlist-code" tabIndex={0} aria-label="Generated netlist">
-          {p.netlist}
-        </pre>
+        <section className="netlist-block" aria-label="Component values">
+          <div className="netlist-block-head">
+            <div className="netlist-block-title">
+              <Icon name="chip" size={13} />
+              <span>Component values</span>
+            </div>
+            <span className="count-chip">{q ? `${visibleParts.length}/${components.length}` : components.length}</span>
+          </div>
+          {components.length === 0 ? (
+            <p className="panel-note">
+              <Icon name="info" size={12} />
+              <span>No components on the sheet yet. Place parts from the library or click one on the canvas.</span>
+            </p>
+          ) : (
+            <>
+              {components.length > 6 && (
+                <label className="search-field search-field-sm">
+                  <Icon name="search" size={12} />
+                  <input
+                    type="search"
+                    value={partQuery}
+                    onChange={(e) => setPartQuery(e.target.value)}
+                    placeholder="Filter parts by name, type or value…"
+                    aria-label="Filter components"
+                  />
+                  {partQuery && (
+                    <button type="button" className="search-clear" onClick={() => setPartQuery("")} aria-label="Clear filter">
+                      <Icon name="close" size={10} />
+                    </button>
+                  )}
+                </label>
+              )}
+              {visibleParts.length === 0 ? (
+                <div className="part-empty">No parts match “{partQuery}”.</div>
+              ) : (
+                <div className="part-list" role="list">
+                  {visibleParts.map((c) => {
+                    const def = COMPONENT_DEFS[c.type];
+                    const hasValue = VALUE_TYPES.has(c.type);
+                    const placeholder =
+                      c.type === "NMOS" || c.type === "PMOS"
+                        ? "W=10u L=1u"
+                        : c.type === "OPAMP"
+                          ? "A=1e5"
+                          : def.defaultValue || "—";
+                    return (
+                      <div key={c.id} role="listitem" className={`part-row${selectedId === c.id ? " is-selected" : ""}`}>
+                        <button
+                          type="button"
+                          className="part-ref"
+                          onClick={() => p.onSelectComponent(c.id)}
+                          title={`Select ${c.name || def.label} on the canvas`}
+                        >
+                          {c.name || def.label}
+                        </button>
+                        <span className="part-type" title={def.hint || def.label}>
+                          {c.type}
+                        </span>
+                        {hasValue ? (
+                          <PartValueField
+                            value={c.value}
+                            placeholder={placeholder}
+                            label={`${c.name || def.label} value`}
+                            onCommit={(v) => setComponentValue(c.id, v)}
+                          />
+                        ) : (
+                          <span className="part-fixed" title={def.hint || def.label}>
+                            {c.type === "PORT" || c.type === "PIN" ? "net name" : "—"}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="netlist-block-foot">
+                <Icon name="select" size={11} />
+                <span>Click a reference to select it on the canvas. Edit a value and press Enter to apply it everywhere.</span>
+              </div>
+            </>
+          )}
+        </section>
 
-        <p className="panel-note">
-          <Icon name="info" size={12} />
-          <span>
-            {p.doc.format === "spice"
-              ? "Simulate always runs this flat SPICE deck, whatever format is shown above."
-              : "Simulate always exports and runs a flat SPICE deck; the format above only changes the netlist shown here."}
-          </span>
-        </p>
+        <section className="netlist-block" aria-label="Editable netlist source">
+          <div className="netlist-block-head">
+            <div className="netlist-block-title">
+              <Icon name="file" size={13} />
+              <span>Netlist source</span>
+            </div>
+            <span className={`badge ${edited ? (stale ? "badge-warn" : "badge-accent") : "badge-neutral"}`}>
+              {edited ? (stale ? "Edited · stale" : "Edited") : "Generated"}
+            </span>
+          </div>
+          <textarea
+            className="netlist-editor"
+            value={deckText}
+            spellCheck={false}
+            wrap="off"
+            rows={16}
+            aria-label="Editable netlist source"
+            onChange={(e) => p.onDeckChange(e.target.value)}
+          />
+          {edited && stale && (
+            <div className="check-banner is-warn">
+              <Icon name="warn" size={14} />
+              <span>The schematic changed after this deck was edited. Reset to regenerate, or apply the deck values to the sheet.</span>
+            </div>
+          )}
+          {edited && p.doc.format === "spectre" && (
+            <div className="check-banner is-warn">
+              <Icon name="warn" size={14} />
+              <span>Spectre text is editable for export, but simulation runs SPICE. Switch Format to SPICE to simulate this deck.</span>
+            </div>
+          )}
+          <div className="netlist-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={p.onApplyDeck}
+              disabled={!edited || !canApply}
+              title={
+                canApply
+                  ? "Parse R/C/L, source, MOS and op-amp values from the deck and write them to the schematic"
+                  : "Value write-back is available in SPICE and SPICE Subcircuit formats"
+              }
+            >
+              <Icon name="save" size={13} /> Apply values to schematic
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => p.onDeckChange(null)}
+              disabled={!edited}
+              title="Discard the edited deck and show the generated netlist again"
+            >
+              <Icon name="refresh" size={13} /> Reset to generated
+            </button>
+          </div>
+          <p className="panel-note">
+            <Icon name="info" size={12} />
+            <span>
+              {p.doc.format === "spice"
+                ? "This is a live SPICE deck. Edit it directly; Simulate runs the edited text with your .tran settings."
+                : p.doc.format === "subckt"
+                  ? "The subcircuit text is editable and Apply values writes element values back. Switch Format to SPICE to simulate an edited deck."
+                  : "Spectre text is editable for export. Switch Format to SPICE to simulate an edited deck."}
+            </span>
+          </p>
+        </section>
       </div>
     );
   };
@@ -534,6 +762,11 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
               <span className="badge badge-accent">{example.category}</span>
               <h3>{example.title}</h3>
               <p className="study-tagline">{example.tagline}</p>
+              {guide && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => p.onOpenGuide(example.id)}>
+                  <Icon name="book" size={13} /> Read the full circuit guide
+                </button>
+              )}
             </div>
 
             <section className="study-section">
@@ -589,6 +822,35 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
                 ))}
               </ul>
             </section>
+
+            {guide && (
+              <>
+                <section className="study-section">
+                  <h4>Applications</h4>
+                  <div className="study-apps">
+                    {guide.applications.slice(0, 3).map((app) => (
+                      <div key={app.title} className="study-app">
+                        <strong>{app.title}</strong>
+                        <span>{app.body}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+                <section className="study-section">
+                  <h4>Speed &amp; transition limits</h4>
+                  <ul className="study-list">
+                    {guide.limits.slice(0, 4).map((limit) => (
+                      <li key={limit.title}>
+                        <strong>{limit.title}.</strong> {limit.body}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <button type="button" className="btn btn-ghost btn-sm study-guide-btn" onClick={() => p.onOpenGuide(example.id)}>
+                  <Icon name="book" size={13} /> Open the full guide — parts, timing, checklist &amp; FAQ
+                </button>
+              </>
+            )}
           </>
         )}
 
@@ -668,6 +930,16 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
             <span>{running ? "Solving…" : "Run"}</span>
           </button>
         </div>
+        {p.deckOverride && (
+          <div className="check-banner is-warn">
+            <Icon name="warn" size={14} />
+            <span>
+              {p.doc.format === "spice"
+                ? "The edited netlist will be simulated with these .tran settings. Reset it in the Netlist tab to run the generated deck again."
+                : "An edited netlist is active, but only SPICE format can be simulated. Switch Format to SPICE or reset the deck in the Netlist tab."}
+            </span>
+          </div>
+        )}
         {p.tranError && (
           <div className="alert alert-danger" role="alert">
             <Icon name="error" size={15} />

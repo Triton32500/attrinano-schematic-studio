@@ -20,6 +20,7 @@ import { newId } from "../model/catalog";
 import type { CircuitDocument, PublishedCircuit, Point, Selection, TextNote, Tool } from "../model/types";
 import { checkSchematic, extractNets } from "../netlist/netExtraction";
 import { countPins, generateNetlist } from "../netlist/spiceExport";
+import { applyDeckValues } from "../netlist/deckEdit";
 import { runSpice } from "../worker/spiceClient";
 import {
   DEFAULT_AUTHOR,
@@ -43,6 +44,7 @@ import { RightPanel, type RightTab, type SimEntry } from "../ui/RightPanel";
 import { StatusBar } from "../ui/StatusBar";
 import { GalleryView } from "../ui/GalleryView";
 import { LearnView } from "../ui/LearnView";
+import { GuideView } from "../ui/GuideView";
 import { DesignControlsView } from "../ui/DesignControlsView";
 import { BugReportDialog, ConfirmCloseDialog, ProfileDialog, PublishDialog, ShortcutsDialog } from "../ui/Modals";
 import { SchematicCanvas } from "../canvas/SchematicCanvas";
@@ -57,6 +59,9 @@ export const StudioApp: React.FC = () => {
   const active = activeDoc(state);
 
   const [view, setView] = useState<ViewId>("gallery");
+  const [guideId, setGuideId] = useState<string>("common-source");
+  /** Hand-edited deck per document id. Ephemeral; reset when the doc closes. */
+  const [deckOverrides, setDeckOverrides] = useState<Record<string, { text: string; base: string }>>({});
   const [tool, setTool] = useState<Tool>({ kind: "select" });
   const [selection, setSelection] = useState<Selection>(null);
   const [gridOn, setGridOn] = useState(true);
@@ -118,6 +123,10 @@ export const StudioApp: React.FC = () => {
     return applyTran(netlist, doc.format, step, stop);
   }, [active, tranError, tranStep, tranStop]);
 
+  /** The deck the user sees, copies, exports and simulates (edited override wins). */
+  const activeOverride = active ? deckOverrides[active.doc.id] ?? null : null;
+  const activeNetlist = activeOverride ? activeOverride.text : displayNetlist;
+
   /* -------------------------------- effects -------------------------------- */
 
   // A different active tab gets a fresh tool and selection.
@@ -147,6 +156,7 @@ export const StudioApp: React.FC = () => {
 
   const handleView = (next: ViewId) => {
     setModal(null);
+    if (next === "guide") return;
     if (next === view && next !== "editor") return;
     setView(next);
     if (next === "editor") {
@@ -158,6 +168,15 @@ export const StudioApp: React.FC = () => {
       else if (next === "learn") notify("Learn — reference notes on analog and mixed-signal building blocks.");
       else notify("Design Controls — reusable blocks traced from requirements to verification evidence.");
     }
+  };
+
+  const handleOpenGuide = (id: string) => {
+    setModal(null);
+    setGuideId(id);
+    setView("guide");
+    setTool({ kind: "select" });
+    setSelection(null);
+    notify("Circuit guide — read the schematic, applications, and design limits, or open the example to experiment.", "info");
   };
 
   const openDocument = (doc: CircuitDocument) => {
@@ -174,6 +193,10 @@ export const StudioApp: React.FC = () => {
     if (!example) {
       notify("That example is not available.", "error");
       return;
+    }
+    if (example.sim) {
+      setTranStep(example.sim.step);
+      setTranStop(example.sim.stop);
     }
     openDocument(exampleToDocument(example));
   };
@@ -347,13 +370,24 @@ export const StudioApp: React.FC = () => {
       return;
     }
     dispatch({ type: "close", id });
+    dropDeckOverride(id);
     notify(`Closed “${ds.doc.name}”.`, "info");
+  };
+
+  const dropDeckOverride = (id: string) => {
+    setDeckOverrides((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const handleCloseDiscard = () => {
     if (modal?.kind !== "close") return;
     const ds = state.docs.find((d) => d.doc.id === modal.id);
     dispatch({ type: "close", id: modal.id });
+    dropDeckOverride(modal.id);
     setModal(null);
     if (ds) notify(`Closed “${ds.doc.name}” and discarded unsaved changes.`, "info");
   };
@@ -369,6 +403,7 @@ export const StudioApp: React.FC = () => {
     const ok = await saveDoc(id);
     if (!ok) return;
     dispatch({ type: "close", id });
+    dropDeckOverride(id);
     setModal(null);
     notify(`Saved and closed “${ds.doc.name}”.`, "ok");
   };
@@ -403,15 +438,66 @@ export const StudioApp: React.FC = () => {
     if (!active) return;
     const ext = active.doc.format === "spectre" ? "scs" : "sp";
     const name = `${fileStem(active.doc.name)}.${ext}`;
-    downloadText(name, displayNetlist);
+    downloadText(name, activeNetlist);
     notify(`Netlist downloaded as ${name}.`, "ok");
   };
 
   const handleCopyNetlist = async () => {
     if (!active) return;
-    const ok = await copyText(displayNetlist);
+    const ok = await copyText(activeNetlist);
     if (ok) notify("Netlist copied to the clipboard.", "ok");
     else notify("Clipboard access was blocked — use Export netlist instead.", "warn");
+  };
+
+  /* ------------------------------ netlist editing ------------------------------ */
+
+  const handleDeckChange = (text: string | null) => {
+    if (!active) return;
+    const id = active.doc.id;
+    if (text === null) {
+      dropDeckOverride(id);
+      notify("Netlist reset to the generated deck.", "info");
+      return;
+    }
+    setDeckOverrides((prev) => {
+      const existing = prev[id];
+      return { ...prev, [id]: { text, base: existing ? existing.base : displayNetlist } };
+    });
+  };
+
+  const handleApplyDeck = () => {
+    if (!active || !activeOverride) return;
+    const result = applyDeckValues(active.doc.schematic, activeOverride.text);
+    if (result.applied.length > 0) {
+      dispatch({ type: "commit", schematic: result.schematic });
+      // Keep the edited deck, but re-base it on the newly generated text so it
+      // is not reported as stale just because the schematic just caught up.
+      const { doc } = active;
+      const generated = generateNetlist(result.schematic, {
+        name: doc.name,
+        format: doc.format,
+        process: doc.process,
+        header: doc.description.trim() || undefined,
+      });
+      const step = tranError ? "1m" : tranStep.trim();
+      const stop = tranError ? "10m" : tranStop.trim();
+      const base = applyTran(generated, doc.format, step, stop);
+      const id = doc.id;
+      setDeckOverrides((prev) => (prev[id] ? { ...prev, [id]: { text: prev[id].text, base } } : prev));
+    }
+    const parts: string[] = [];
+    if (result.applied.length) {
+      parts.push(`${result.applied.length} value${result.applied.length === 1 ? "" : "s"} applied (${result.applied.map((a) => `${a.name}=${a.value}`).join(", ")})`);
+    }
+    if (result.unchanged.length) parts.push(`${result.unchanged.length} unchanged`);
+    if (result.unmatched.length) {
+      parts.push(`${result.unmatched.length} deck element${result.unmatched.length === 1 ? " has" : "s have"} no schematic counterpart (${result.unmatched.slice(0, 5).join(", ")}${result.unmatched.length > 5 ? "…" : ""}) — kept in the edited deck only`);
+    }
+    if (!parts.length) {
+      notify("No editable element values were found in the deck.", "warn");
+      return;
+    }
+    notify(`Netlist values read: ${parts.join("; ")}.`, result.unmatched.length ? "warn" : "ok");
   };
 
   /* ------------------------------- simulation ------------------------------- */
@@ -427,28 +513,39 @@ export const StudioApp: React.FC = () => {
     const doc = active.doc;
     if (sims[doc.id]?.status === "running") return;
 
-    const check = checkSchematic(doc.schematic);
-    dispatch({ type: "checked", check });
-    if (check.errors.length > 0) {
-      setRightTab("netlist");
-      notify(`Fix ${check.errors.length} circuit error${check.errors.length === 1 ? "" : "s"} before simulating — see the Netlist tab.`, "error");
-      return;
+    const override = deckOverrides[doc.id];
+    const useEdited = !!override && doc.format === "spice";
+
+    if (!useEdited) {
+      const check = checkSchematic(doc.schematic);
+      dispatch({ type: "checked", check });
+      if (check.errors.length > 0) {
+        setRightTab("netlist");
+        notify(`Fix ${check.errors.length} circuit error${check.errors.length === 1 ? "" : "s"} before simulating — see the Netlist tab.`, "error");
+        return;
+      }
     }
 
     const step = tranStep.trim();
     const stop = tranStop.trim();
-    const base = generateNetlist(doc.schematic, {
-      name: doc.name,
-      format: "spice",
-      process: doc.process,
-      header: doc.description.trim() || undefined,
-    });
-    const netlist = applyTran(base, "spice", step, stop);
+    let netlist: string;
+    if (useEdited && override) {
+      // An edited SPICE deck is self-contained: run its text with the testbench .tran.
+      netlist = applyTran(override.text, "spice", step, stop);
+    } else {
+      const base = generateNetlist(doc.schematic, {
+        name: doc.name,
+        format: "spice",
+        process: doc.process,
+        header: doc.description.trim() || undefined,
+      });
+      netlist = applyTran(base, "spice", step, stop);
+    }
     const docId = doc.id;
     const runSchematic = doc.schematic;
 
     setSims((prev) => ({ ...prev, [docId]: { status: "running", netlist, schematic: runSchematic } }));
-    notify(`Running transient simulation: .tran ${step} ${stop}…`, "info");
+    notify(`Running transient simulation${useEdited ? " of the edited netlist" : ""}: .tran ${step} ${stop}…`, "info");
 
     const outcome = await runSpice(netlist);
     const ranAt = Date.now();
@@ -662,11 +759,18 @@ export const StudioApp: React.FC = () => {
               schematic={active.doc.schematic}
               check={check}
               netlist={displayNetlist}
+              deckOverride={activeOverride ? { text: activeOverride.text, stale: activeOverride.base !== displayNetlist } : null}
+              onDeckChange={handleDeckChange}
+              onApplyDeck={handleApplyDeck}
               tab={rightTab}
               onTab={setRightTab}
               selection={selection}
               onCommit={(next) => dispatch({ type: "commit", schematic: next })}
               onSetMeta={(patch) => dispatch({ type: "setMeta", patch })}
+              onSelectComponent={(id) => {
+                setTool({ kind: "select" });
+                setSelection({ kind: "component", id });
+              }}
               onDeleteSelection={handleDelete}
               onRotateSelection={handleRotate}
               onCopyNetlist={() => void handleCopyNetlist()}
@@ -680,6 +784,7 @@ export const StudioApp: React.FC = () => {
               onTranStop={setTranStop}
               onSimulate={() => void handleSimulate()}
               onOpenBlock={handleOpenBlock}
+              onOpenGuide={handleOpenGuide}
               onGoGallery={() => handleView("gallery")}
               onGoControls={() => handleView("controls")}
             />
@@ -740,9 +845,19 @@ export const StudioApp: React.FC = () => {
             onOpenEditor={() => handleView("editor")}
             onOpenControls={() => handleView("controls")}
             onOpenLearn={() => handleView("learn")}
+            onOpenGuide={handleOpenGuide}
           />
         )}
-        {view === "learn" && <LearnView onOpenExample={handleOpenExample} />}
+        {view === "learn" && <LearnView onOpenExample={handleOpenExample} onOpenGuide={handleOpenGuide} />}
+        {view === "guide" && (
+          <GuideView
+            key={guideId}
+            guideId={guideId}
+            onBack={() => handleView("learn")}
+            onOpenExample={handleOpenExample}
+            onOpenGuide={handleOpenGuide}
+          />
+        )}
         {view === "controls" && <DesignControlsView onOpenBlock={handleOpenBlock} />}
         {view === "editor" && renderEditor()}
       </div>

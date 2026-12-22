@@ -6,16 +6,17 @@ Everything runs in the browser: there is no backend and no runtime network acces
 
 ## Capabilities
 
-- **Gallery** — built-in reference circuits with live thumbnails, search and difficulty filters, locally published snapshots, saved projects, and entry points to open or study a circuit.
-- **Editor shell** — menu bar, tool ribbon, document tabs, component library, Netlist / Inspector / Study / Simulate right panel, waveform plotter, and status bar.
+- **Gallery** — built-in reference circuits with live thumbnails, search and category filters, locally published snapshots, saved projects, and entry points to open, read the guide, or study a circuit.
+- **Editor shell** — menu bar, tool ribbon, document tabs, component library, editable Netlist / Inspector / Study / Simulate right panel, waveform plotter, and status bar.
 - **Schematic canvas** — 20 px dot grid with 10 px snap, orthogonal wire routing, drag, rotate, delete, pan/zoom, text notes, and live placement preview.
 - **Component library** — NMOS/PMOS MOSFETs, NPN/PNP BJTs, diodes, R/C/L passives, DC and waveform sources, supplies, ground, ports, terminals, no-connects, probes, and an ideal op-amp.
-- **Netlist synthesis** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models.
+- **Netlist synthesis and editing** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models. The Netlist tab adds a filterable **component value table** for every part on the sheet and an **editable deck** with the generated netlist as its base. "Apply values to schematic" parses edited element values (R, C, L, sources and waveforms, MOS `W`/`L`/`M`, op-amp gain) back onto the schematic via `src/netlist/deckEdit.ts`; unmatched deck lines are reported and kept in the edited deck. An edited flat SPICE deck is copied, exported, and simulated directly with the testbench `.tran` settings.
 - **Transient simulation** — in-browser modified-nodal-analysis engine in a Web Worker and a multi-trace waveform panel.
+- **Circuit guides** — a long-form reading page for every built-in example: how to read the schematic, a part-by-part role table, step-by-step operation, key equations, real applications, speed/transition/accuracy limits, a design checklist, common mistakes, FAQ, and related topics. The **I2C Open-Drain Bus Driver** guide covers wired-AND sharing, arbitration, pull-up selection, bus-capacitance limits, and rise/fall-time budgets across speed modes.
 - **Design Controls** — reusable controlled blocks, requirements, verification evidence, risk items with RPN, change history, a computed traceability matrix, local status overrides, standalone block simulation, and CSV / Markdown exports.
-- **Circuit index** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples.
+- **Circuit index** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples and guides.
 - **Local-first storage** — IndexedDB for saved documents, `localStorage` for published circuits, profile, theme, and traceability overrides; JSON import/export, PNG export, and netlist download.
-- **Four themes** — `razavi-light` (default paper), `virtuoso-dark`, `phosphor-crt`, and `solarized-blueprint`.
+- **Five themes** — `white` (default light), `grey` (soft light grey), `dark-red`, `green`, and `blue`. Old saved theme ids fall back to `white`.
 
 ## Simulation engine
 
@@ -83,7 +84,7 @@ Output goes to `dist/`. The build emits `404.html` and `.nojekyll` for static ho
 | `src/editor/` | Pure workspace reducer, editing commands, document file format |
 | `src/storage/` | IndexedDB/localStorage adapters, publish and download helpers |
 | `src/blocks/` | Design blocks, design records, traceability functions |
-| `src/data/` | Built-in examples and circuit index |
+| `src/data/` | Built-in examples (7), circuit index, and long-form circuit guides |
 | `src/theme/`, `src/styles/` | Theme providers, tokens, and stylesheets |
 | `src/ui/`, `src/app/` | React views, panels, modals, and the app shell |
 

@@ -33,11 +33,14 @@ export function parseTime(raw: string): number | null {
   return base * (prefix ? TIME_MULT[prefix] ?? 1 : 1);
 }
 
-/** Apply the user's transient settings to a generated netlist. */
+/** Apply the user's transient settings to a generated or hand-edited netlist. */
 export function applyTran(text: string, format: FormatId, step: string, stop: string): string {
   if (format === "spectre") return text.replace(/^tran tran stop=\S+ step=\S+$/m, `tran tran stop=${stop} step=${step}`);
-  if (format === "spice") return text.replace(/^\.tran .*$/m, `.tran ${step} ${stop}`);
-  return text;
+  if (format !== "spice") return text;
+  const line = `.tran ${step} ${stop}`;
+  if (/^\.tran\b.*$/m.test(text)) return text.replace(/^\.tran\b.*$/m, line);
+  if (/^\.end\b.*$/m.test(text)) return text.replace(/^\.end\b.*$/m, `${line}\n$&`);
+  return `${text.trimEnd()}\n${line}\n`;
 }
 
 export function fileStem(name: string): string {

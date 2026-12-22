@@ -268,6 +268,14 @@ export const CIRCUIT_INDEX: CircuitTopic[] = [
     exampleId: "rc-lowpass",
   },
   {
+    id: "i2c-open-drain",
+    title: "I2C Open-Drain Bus Driver",
+    category: "Clock & Interface",
+    level: "Intro",
+    summary: "Open-drain NMOS with a pull-up: wired-AND sharing, RC rise time, and the speed and transition limits of I2C and SMBus buses.",
+    exampleId: "i2c-open-drain",
+  },
+  {
     id: "ring-oscillator",
     title: "Ring Oscillator",
     category: "Clock & Interface",
