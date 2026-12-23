@@ -214,18 +214,21 @@ export const ConfirmCloseDialog: React.FC<{ name: string; onCancel: () => void; 
 /* ------------------------------- shortcuts ------------------------------- */
 
 const SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Double-click a part", action: "Edit its reference and value on the sheet" },
+  { keys: "Enter (with a part selected)", action: "Edit the selected component or note" },
+  { keys: "Right-click", action: "Component menu: edit value, rotate, inspect or delete" },
   { keys: "V", action: "Select / move tool" },
   { keys: "W", action: "Wire tool — click pins or grid points, Enter or click the last point to finish" },
-  { keys: "T", action: "Text note tool" },
+  { keys: "T", action: "Text note tool — click the sheet, type the label, press Enter" },
   { keys: "R", action: "Rotate the selected component clockwise" },
   { keys: "Del / Backspace", action: "Delete the selected component, wire, or note" },
-  { keys: "Esc", action: "Cancel the wire in progress or return to Select" },
+  { keys: "Esc", action: "Close the quick editor, cancel the wire in progress, or return to Select" },
   { keys: "Space + drag / middle-drag / Alt + drag", action: "Pan the canvas" },
   { keys: "Mouse wheel", action: "Zoom around the pointer" },
   { keys: "Ctrl + Z / Ctrl + Y", action: "Undo / redo (Ctrl + Shift + Z also redoes)" },
   { keys: "Ctrl + S", action: "Save the active schematic to this browser" },
   { keys: "Ctrl + N", action: "New blank schematic" },
-  { keys: "Ctrl + Enter", action: "Run a transient simulation of the active schematic" },
+  { keys: "Ctrl + Enter", action: "Run a transient simulation and show the waveforms" },
 ];
 
 export const ShortcutsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => (

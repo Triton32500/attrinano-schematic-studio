@@ -1,7 +1,7 @@
 {
   "name": "attrinano-schematic-studio",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "AttriNano Devices Schematic Studio - browser schematic capture, netlist synthesis, and circuit simulation workspace.",
   "author": "AttriNano Devices",

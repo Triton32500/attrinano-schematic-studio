@@ -17,7 +17,7 @@ import {
 import { deleteSelection, resetDesignators, rotateSelection, selectionExists } from "../editor/editing";
 import { parseDocument, serializeDocument } from "../editor/documentFile";
 import { newId } from "../model/catalog";
-import type { CircuitDocument, PublishedCircuit, Point, Selection, TextNote, Tool } from "../model/types";
+import type { CircuitDocument, PublishedCircuit, Selection, Tool } from "../model/types";
 import { checkSchematic, extractNets } from "../netlist/netExtraction";
 import { countPins, generateNetlist } from "../netlist/spiceExport";
 import { applyDeckValues } from "../netlist/deckEdit";
@@ -58,16 +58,18 @@ export const StudioApp: React.FC = () => {
   const [state, dispatch] = useReducer(studioReducer, null, () => createStudioState(exampleToDocument(EXAMPLE_CIRCUITS[0])));
   const active = activeDoc(state);
 
-  const [view, setView] = useState<ViewId>("gallery");
+  // The editor is home: open straight onto the sheet with both side panels
+  // closed so the first screen is the circuit, the parts row and Run.
+  const [view, setView] = useState<ViewId>("editor");
   const [guideId, setGuideId] = useState<string>("common-source");
   /** Hand-edited deck per document id. Ephemeral; reset when the doc closes. */
   const [deckOverrides, setDeckOverrides] = useState<Record<string, { text: string; base: string }>>({});
   const [tool, setTool] = useState<Tool>({ kind: "select" });
   const [selection, setSelection] = useState<Selection>(null);
   const [gridOn, setGridOn] = useState(true);
-  const [libraryOpen, setLibraryOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
-  const [rightTab, setRightTab] = useState<RightTab>("netlist");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [rightTab, setRightTab] = useState<RightTab>("study");
   const [sims, setSims] = useState<Record<string, SimEntry>>({});
   const [tranStep, setTranStep] = useState("1m");
   const [tranStop, setTranStop] = useState("10m");
@@ -76,7 +78,7 @@ export const StudioApp: React.FC = () => {
   const [author, setAuthor] = useState<string>(() => loadAuthorProfile());
   const [modal, setModal] = useState<ModalState>(null);
   const [status, setStatus] = useState<{ text: string; tone: StatusTone }>({
-    text: "Welcome — open a built-in example or a reusable block to start designing.",
+    text: "Simple chip design — place parts, double-click a part to set its value, then press Run.",
     tone: "info",
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -160,13 +162,13 @@ export const StudioApp: React.FC = () => {
     if (next === view && next !== "editor") return;
     setView(next);
     if (next === "editor") {
-      notify(active ? `Editing “${active.doc.name}”.` : "No open schematics — create a blank sheet or open an example from the Gallery.");
+      notify(active ? `Editing “${active.doc.name}” — double-click a part to edit it, or press Run.` : "No open schematics — create a blank sheet or open an example from Examples.");
     } else {
       setTool({ kind: "select" });
       setSelection(null);
-      if (next === "gallery") notify("Gallery — open a built-in example, a published snapshot, or a saved project.");
-      else if (next === "learn") notify("Learn — reference notes on analog and mixed-signal building blocks.");
-      else notify("Design Controls — reusable blocks traced from requirements to verification evidence.");
+      if (next === "gallery") notify("Examples — open a worked circuit, edit it, and press Run.");
+      else if (next === "learn") notify("Guides — reference notes on analog and mixed-signal building blocks.");
+      else notify("Blocks — reusable building blocks traced from requirements to verification evidence.");
     }
   };
 
@@ -185,7 +187,7 @@ export const StudioApp: React.FC = () => {
     setTool({ kind: "select" });
     setSelection(null);
     setRightTab(doc.exampleId || doc.blockId ? "study" : "inspect");
-    notify(`Opened “${doc.name}”.`, "info");
+    notify(`Opened “${doc.name}” — press Run to simulate.`, "info");
   };
 
   const handleOpenExample = (id: string) => {
@@ -248,7 +250,7 @@ export const StudioApp: React.FC = () => {
     setTool({ kind: "select" });
     setSelection(null);
     setRightTab("inspect");
-    notify("New blank schematic created.", "info");
+    notify("New blank schematic created — pick a part from the toolbar to start.", "info");
   };
 
   const handleActivate = (id: string) => {
@@ -306,29 +308,21 @@ export const StudioApp: React.FC = () => {
     notify("Designators renumbered in reading order.", "ok");
   };
 
-  const handleAddText = (pos: Point) => {
-    if (!active) return;
-    const note: TextNote = { id: newId("T"), x: pos.x, y: pos.y, text: "Note" };
-    dispatch({
-      type: "commit",
-      schematic: { ...active.doc.schematic, texts: [...active.doc.schematic.texts, note] },
-    });
-    setSelection({ kind: "text", id: note.id });
-    setTool({ kind: "select" });
-    setRightOpen(true);
-    setRightTab("inspect");
-    notify("Text note added — edit it in the Inspect tab.", "info");
-  };
-
   const handleCheck = () => {
     if (!active) return;
     const result = checkSchematic(active.doc.schematic);
     dispatch({ type: "checked", check: result });
+    if (result.errors.length || result.warnings.length) {
+      // Show the findings in the side panel's Netlist tab, where each message
+      // links back to the part or net that needs attention.
+      setRightOpen(true);
+      setRightTab("netlist");
+    }
     if (result.errors.length) {
       notify(
         `Check found ${result.errors.length} error${result.errors.length === 1 ? "" : "s"} and ${result.warnings.length} warning${
           result.warnings.length === 1 ? "" : "s"
-        }. Open the Netlist tab for details.`,
+        }. See the Netlist tab for details.`,
         "error"
       );
     } else if (result.warnings.length) {
@@ -699,7 +693,7 @@ export const StudioApp: React.FC = () => {
                 <Icon name="plus" size={14} /> New schematic
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => handleView("gallery")}>
-                <Icon name="grid" size={14} /> Open Gallery
+                <Icon name="grid" size={14} /> Browse examples
               </button>
             </div>
           </div>
@@ -749,8 +743,11 @@ export const StudioApp: React.FC = () => {
                 dispatch({ type: "cancelLive" });
                 notify("Move cancelled.", "info");
               }}
-              onAddText={handleAddText}
               onMessage={(message) => notify(message, "info")}
+              onInspect={() => {
+                setRightOpen(true);
+                setRightTab("inspect");
+              }}
             />
           </main>
           {rightOpen && (
@@ -878,7 +875,11 @@ export const StudioApp: React.FC = () => {
                 : "Sim failed"
             : null
         }
-        hint={view === "editor" && active ? "V/W/T tools · R rotate · Del delete · Ctrl+Z/Y undo/redo · Wheel zoom" : null}
+        hint={
+          view === "editor" && active
+            ? "Double-click a part to edit · right-click for rotate/delete · W wire · Ctrl+Enter Run"
+            : null
+        }
       />
 
       {modal?.kind === "publish" && active && (

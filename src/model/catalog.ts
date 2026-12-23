@@ -396,3 +396,35 @@ export function makeComponent(type: CompType, x: number, y: number, components: 
     name,
   };
 }
+
+/**
+ * Component types whose `value` field maps onto an exported netlist parameter.
+ * Shared by the Inspector, the Netlist value table, and the on-canvas quick
+ * editor so the three surfaces agree on what is editable.
+ */
+export const VALUE_TYPES: ReadonlySet<CompType> = new Set<CompType>([
+  "R",
+  "C",
+  "L",
+  "V",
+  "I",
+  "VSIN",
+  "VPULSE",
+  "ISIN",
+  "BATTERY",
+  "BIAS",
+  "NMOS",
+  "PMOS",
+  "OPAMP",
+]);
+
+export function hasEditableValue(type: CompType): boolean {
+  return VALUE_TYPES.has(type);
+}
+
+/** Example/placeholder value shown in inline value editors for a component type. */
+export function valuePlaceholder(type: CompType): string {
+  if (type === "NMOS" || type === "PMOS") return "W=10u L=1u";
+  if (type === "OPAMP") return "A=1e5";
+  return COMPONENT_DEFS[type].defaultValue || "—";
+}

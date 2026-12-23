@@ -4,16 +4,20 @@ import {
   COMPONENT_DEFS,
   getPinAt,
   getPinPositions,
+  hasEditableValue,
   makeComponent,
   newId,
   nextRefName,
   rotatePoint,
   snapPoint,
   snapValue,
+  valuePlaceholder,
 } from "../model/catalog";
 import { ComponentInstance, Point, Schematic, Selection, TextNote, Tool, Viewport, Wire } from "../model/types";
 import { drawSchematic, fitViewToBounds, getSchematicBounds } from "../render/draw";
-import { moveSelection } from "../editor/editing";
+import { deleteSelection, moveSelection, rotateSelection, updateComponent, updateText } from "../editor/editing";
+import { Icon, type IconName } from "../ui/icons";
+import { placePopover } from "../ui/popover";
 
 /**
  * Interactive schematic canvas.
@@ -37,8 +41,26 @@ export interface SchematicCanvasProps {
   onLive: (next: Schematic) => void;
   onEnd: () => void;
   onCancelLive: () => void;
-  onAddText: (pos: Point) => void;
   onMessage?: (message: string) => void;
+  /** Open the side panel on its Inspect tab for the selected item. */
+  onInspect?: () => void;
+}
+
+/**
+ * Inline editor opened by double-clicking a component or text note, by
+ * placing a part, or (for a draft note) by clicking the sheet with the Text
+ * tool. Draft notes are only committed once they have text.
+ */
+type QuickEditState =
+  | { kind: "component"; id: string }
+  | { kind: "text"; id: string }
+  | { kind: "new-text"; x: number; y: number };
+
+/** Right-click menu opened on a component, wire, note, or empty canvas. */
+interface CanvasMenuState {
+  x: number;
+  y: number;
+  target: { kind: "component"; id: string } | { kind: "wire"; id: string } | { kind: "text"; id: string } | { kind: "canvas" };
 }
 
 interface DragState {
@@ -137,6 +159,230 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+/* ------------------------- on-canvas quick editing ------------------------- */
+
+/** Power flags and no-connect markers have neither a value nor a name to edit. */
+function isQuickEditable(c: ComponentInstance): boolean {
+  return hasEditableValue(c.type) || !!COMPONENT_DEFS[c.type].refPrefix;
+}
+
+interface ComponentQuickEditProps {
+  comp: ComponentInstance;
+  onApply: (patch: { name: string; value: string }) => void;
+  onRotate: () => void;
+  onDelete: () => void;
+  onInspect: () => void;
+  onCancel: () => void;
+}
+
+/** One compact card: reference, value, Apply (Enter), rotate, delete, inspect. */
+const ComponentQuickEdit: React.FC<ComponentQuickEditProps> = ({ comp, onApply, onRotate, onDelete, onInspect, onCancel }) => {
+  const def = COMPONENT_DEFS[comp.type];
+  const editable = hasEditableValue(comp.type);
+  const showsName = !!def.refPrefix || comp.name.length > 0;
+  const nameLabel = comp.type === "PORT" || comp.type === "PIN" ? "Net name" : "Reference";
+  const [name, setName] = useState(comp.name);
+  const [value, setValue] = useState(comp.value);
+  const valueRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setName(comp.name);
+    setValue(comp.value);
+    // Reset drafts only when a different component opens in the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comp.id]);
+
+  // Focus after the pointer gesture that opened the card has finished, so the
+  // browser's default mousedown focus cannot pull focus back to the canvas.
+  useEffect(() => {
+    const target = editable ? valueRef.current : nameRef.current ?? valueRef.current;
+    if (!target) return;
+    const timer = window.setTimeout(() => {
+      target.focus();
+      target.select();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comp.id]);
+
+  const submit = () => onApply({ name: name.trim(), value: editable ? value.trim() : comp.value });
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      onCancel();
+    }
+  };
+
+  return (
+    <form
+      className="quick-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div className="quick-edit-head">
+        <span className="quick-edit-title">{comp.name || def.label}</span>
+        <span className="quick-edit-type">{def.label}</span>
+        <button type="button" className="quick-edit-close" onClick={onCancel} title="Close (Esc)" aria-label="Close quick editor">
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      {showsName && (
+        <label className="quick-field">
+          <span>{nameLabel}</span>
+          <input
+            ref={nameRef}
+            className="input input-sm mono"
+            value={name}
+            spellCheck={false}
+            autoFocus={!editable}
+            aria-label="Reference designator"
+            onChange={(e) => setName(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={onKeyDown}
+          />
+        </label>
+      )}
+      {editable ? (
+        <label className="quick-field">
+          <span>Value</span>
+          <input
+            ref={valueRef}
+            className="input input-sm mono"
+            value={value}
+            placeholder={valuePlaceholder(comp.type)}
+            spellCheck={false}
+            autoFocus
+            aria-label={`${comp.name || def.label} value`}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={onKeyDown}
+          />
+        </label>
+      ) : (
+        !showsName && <p className="quick-edit-note">This part has no editable value.</p>
+      )}
+      <div className="quick-edit-actions">
+        <button type="submit" className="btn btn-primary btn-sm">
+          Apply
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onInspect}>
+          Inspect
+        </button>
+        <span className="quick-edit-spacer" />
+        <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onRotate} title="Rotate (R)" aria-label="Rotate component">
+          <Icon name="rotate" size={13} />
+        </button>
+        <button type="button" className="btn btn-ghost btn-icon btn-sm btn-danger-ghost" onClick={onDelete} title="Delete (Del)" aria-label="Delete component">
+          <Icon name="trash" size={13} />
+        </button>
+      </div>
+      <div className="quick-edit-hint">
+        <kbd>Enter</kbd> apply · <kbd>Esc</kbd> close
+      </div>
+    </form>
+  );
+};
+
+const TextQuickEdit: React.FC<{
+  note: Pick<TextNote, "id" | "text">;
+  isNew?: boolean;
+  onApply: (text: string) => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}> = ({ note, isNew, onApply, onDelete, onCancel }) => {
+  const [text, setText] = useState(note.text);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setText(note.text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.id]);
+
+  // Same deferred focus as the component card: wait until the click that
+  // opened the editor has finished before claiming the keyboard.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const timer = window.setTimeout(() => {
+      el.focus();
+      el.select();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.id]);
+
+  const submit = () => {
+    const next = text.trim();
+    if (!next) {
+      if (isNew) onCancel();
+      else onDelete();
+    } else if (next !== note.text) onApply(next);
+    else onCancel();
+  };
+
+  return (
+    <form
+      className="quick-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div className="quick-edit-head">
+        <span className="quick-edit-title">{isNew ? "New text note" : "Text note"}</span>
+        <button type="button" className="quick-edit-close" onClick={onCancel} title="Close (Esc)" aria-label="Close text editor">
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      <label className="quick-field">
+        <span>Text</span>
+        <input
+          ref={inputRef}
+          className="input input-sm"
+          value={text}
+          autoFocus
+          placeholder="Type a label or note…"
+          aria-label="Note text"
+          onChange={(e) => setText(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+        />
+      </label>
+      <div className="quick-edit-actions">
+        <button type="submit" className="btn btn-primary btn-sm">
+          {isNew ? "Add" : "Apply"}
+        </button>
+        {!isNew && (
+          <>
+            <span className="quick-edit-spacer" />
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-sm btn-danger-ghost"
+              onClick={onDelete}
+              title="Delete note"
+              aria-label="Delete note"
+            >
+              <Icon name="trash" size={13} />
+            </button>
+          </>
+        )}
+      </div>
+    </form>
+  );
+};
+
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   schematic,
   tool,
@@ -149,11 +395,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onLive,
   onEnd,
   onCancelLive,
-  onAddText,
   onMessage,
+  onInspect,
 }) => {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const quickRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const { palette } = useTheme();
 
   const [view, setView] = useState<Viewport>({ panX: 0, panY: 0, zoom: 1 });
@@ -162,6 +410,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const [hover, setHover] = useState<{ point: Point; pin: Point | null } | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [quickEdit, setQuickEdit] = useState<QuickEditState | null>(null);
+  const [menu, setMenu] = useState<CanvasMenuState | null>(null);
 
   const dragRef = useRef<DragState | null>(null);
   const panRef = useRef<PanState | null>(null);
@@ -265,6 +515,39 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (tool.kind === "wire") setHover(null);
   }, [tool]);
 
+  // Switching tools closes any floating editor or context menu.
+  useEffect(() => {
+    setQuickEdit(null);
+    setMenu(null);
+  }, [tool]);
+
+  // A floating editor or menu closes on an outside press or Escape. Presses on
+  // the sheet itself are handled by its pointer handler so that placing or
+  // clicking another item can open the next editor in the same gesture.
+  useEffect(() => {
+    if (!quickEdit && !menu) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (quickRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      if (shellRef.current?.contains(t)) return;
+      setQuickEdit(null);
+      setMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setQuickEdit(null);
+        setMenu(null);
+        if (quickEdit?.kind === "new-text") onToolChange({ kind: "select" });
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [quickEdit, menu]);
+
   /* ------------------------------- gestures ------------------------------- */
 
   const worldAt = (clientX: number, clientY: number): Point => {
@@ -298,6 +581,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target) || document.activeElement !== shellRef.current) return;
+      if (e.key === "Enter" && tool.kind === "text") {
+        onToolChange({ kind: "select" });
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Escape") {
         const drag = dragRef.current;
         if (drag && drag.moved) {
@@ -321,6 +609,21 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       if (e.key === "Enter" && pending) {
         finishWire();
         e.preventDefault();
+        return;
+      }
+      if (e.key === "Enter" && tool.kind === "select" && selection) {
+        if (selection.kind === "component") {
+          const comp = schematic.components.find((c) => c.id === selection.id);
+          if (comp && isQuickEditable(comp)) {
+            setMenu(null);
+            setQuickEdit({ kind: "component", id: comp.id });
+            e.preventDefault();
+          }
+        } else if (selection.kind === "text") {
+          setMenu(null);
+          setQuickEdit({ kind: "text", id: selection.id });
+          e.preventDefault();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -351,6 +654,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     el.focus({ preventScroll: true });
+    // A press on the sheet dismisses any open editor/menu (presses inside the
+    // floating card itself never reach this handler).
+    if (quickEdit || menu) {
+      setQuickEdit(null);
+      setMenu(null);
+    }
 
     // Pan: middle mouse, Space + left, or Alt + left. Always available.
     if (e.button === 1 || (e.button === 0 && (spaceRef.current || e.altKey))) {
@@ -367,12 +676,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const comp = makeComponent(tool.compType, pt.x, pt.y, schematic.components);
       onCommit({ ...schematic, components: [...schematic.components, comp] });
       onSelectionChange({ kind: "component", id: comp.id });
-      onMessage?.(`Placed ${comp.name || COMPONENT_DEFS[comp.type].label} at (${pt.x}, ${pt.y}).`);
+      // Open the value editor right away so a part can be placed and sized in
+      // one motion: click the sheet, type the value, press Enter.
+      setQuickEdit({ kind: "component", id: comp.id });
+      onMessage?.(`Placed ${comp.name || COMPONENT_DEFS[comp.type].label} — type a value and press Enter.`);
       return;
     }
 
     if (tool.kind === "text") {
-      onAddText(snapPoint(w));
+      const pt = snapPoint(w);
+      setQuickEdit({ kind: "new-text", x: pt.x, y: pt.y });
       return;
     }
 
@@ -502,8 +815,148 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (!dragRef.current && !panRef.current) setHover(null);
   };
 
-  const onDoubleClick = () => {
-    if (tool.kind === "wire" && pending) finishWire();
+  const openQuickEdit = (sel: Selection) => {
+    if (!sel || sel.kind === "wire") return;
+    onSelectionChange(sel);
+    setMenu(null);
+    setQuickEdit({ kind: sel.kind, id: sel.id });
+  };
+
+  const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (tool.kind === "wire" && pending) {
+      finishWire();
+      return;
+    }
+    if (tool.kind !== "select") return;
+    const w = worldAt(e.clientX, e.clientY);
+    const tol = 8 / view.zoom;
+    const comp = hitComponent(schematic, w, tol);
+    if (comp) {
+      if (isQuickEditable(comp)) openQuickEdit({ kind: "component", id: comp.id });
+      return;
+    }
+    const note = hitText(schematic, w);
+    if (note) openQuickEdit({ kind: "text", id: note.id });
+  };
+
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    // Right-click cancels the active drawing tool, like a classic schematic editor.
+    if (tool.kind !== "select") {
+      setPending(null);
+      onToolChange({ kind: "select" });
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const w = worldAt(e.clientX, e.clientY);
+    const tol = 8 / view.zoom;
+    setQuickEdit(null);
+    const comp = hitComponent(schematic, w, tol);
+    if (comp) {
+      onSelectionChange({ kind: "component", id: comp.id });
+      setMenu({ x, y, target: { kind: "component", id: comp.id } });
+      return;
+    }
+    const note = hitText(schematic, w);
+    if (note) {
+      onSelectionChange({ kind: "text", id: note.id });
+      setMenu({ x, y, target: { kind: "text", id: note.id } });
+      return;
+    }
+    const wire = hitWire(schematic, w, 7 / view.zoom);
+    if (wire) {
+      onSelectionChange({ kind: "wire", id: wire.id });
+      setMenu({ x, y, target: { kind: "wire", id: wire.id } });
+      return;
+    }
+    onSelectionChange(null);
+    setMenu({ x, y, target: { kind: "canvas" } });
+  };
+
+  /* --------------------- quick edit & context actions --------------------- */
+
+  const closeFloating = () => {
+    setQuickEdit(null);
+    setMenu(null);
+  };
+
+  const applyComponentEdit = (id: string, patch: { name: string; value: string }) => {
+    const comp = schematic.components.find((c) => c.id === id);
+    if (!comp) {
+      closeFloating();
+      return;
+    }
+    const nextName = patch.name || comp.name;
+    const nextValue = hasEditableValue(comp.type) ? patch.value : comp.value;
+    const next = updateComponent(schematic, id, { name: nextName, value: nextValue });
+    if (next !== schematic) {
+      onCommit(next);
+      onMessage?.(
+        hasEditableValue(comp.type)
+          ? `Updated ${nextName || COMPONENT_DEFS[comp.type].label} = ${nextValue}.`
+          : `Updated ${nextName || COMPONENT_DEFS[comp.type].label}.`
+      );
+    }
+    closeFloating();
+  };
+
+  const applyTextEdit = (id: string, text: string) => {
+    const next = updateText(schematic, id, { text });
+    if (next !== schematic) {
+      onCommit(next);
+      onMessage?.("Text note updated.");
+    }
+    closeFloating();
+  };
+
+  const applyNewText = (pos: Point, text: string) => {
+    const next = text.trim();
+    if (next) {
+      const note: TextNote = { id: newId("T"), x: pos.x, y: pos.y, text: next };
+      onCommit({ ...schematic, texts: [...schematic.texts, note] });
+      onSelectionChange({ kind: "text", id: note.id });
+      onMessage?.("Text note added.");
+    }
+    closeFloating();
+    onToolChange({ kind: "select" });
+  };
+
+  const rotateItem = (id: string) => {
+    const comp = schematic.components.find((c) => c.id === id);
+    if (!comp) return;
+    const next = rotateSelection(schematic, { kind: "component", id });
+    if (next !== schematic) {
+      onCommit(next);
+      onMessage?.(`Rotated ${comp.name || COMPONENT_DEFS[comp.type].label}.`);
+    }
+    setMenu(null);
+  };
+
+  const deleteItem = (target: CanvasMenuState["target"] | { kind: "component" | "text"; id: string }) => {
+    if (target.kind === "canvas") return;
+    const sel: Selection = { kind: target.kind, id: target.id };
+    const label =
+      target.kind === "component"
+        ? schematic.components.find((c) => c.id === target.id)?.name || "component"
+        : target.kind === "wire"
+          ? "wire"
+          : "text note";
+    const next = deleteSelection(schematic, sel);
+    if (next !== schematic) {
+      onCommit(next);
+      onSelectionChange(null);
+      onMessage?.(`Deleted ${label}.`);
+    }
+    closeFloating();
+  };
+
+  const inspectItem = (sel: Selection) => {
+    if (!sel) return;
+    onSelectionChange(sel);
+    closeFloating();
+    onInspect?.();
   };
 
   /* -------------------------------- drawing -------------------------------- */
@@ -557,13 +1010,66 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const isEmpty = schematic.components.length === 0 && schematic.wires.length === 0;
 
   let hint: string | null = null;
-  if (tool.kind === "wire") {
+  if (quickEdit) {
+    hint = quickEdit.kind === "new-text" ? "Type a label · Enter adds it · Esc cancels" : "Enter applies · Esc closes";
+  } else if (tool.kind === "wire") {
     hint = pending ? "Click to add a vertex · click the last point or press Enter to finish · Esc cancels" : "Click a pin or grid point to start a wire · Esc returns to Select";
   } else if (tool.kind === "place") {
     hint = "Click to place · Space + drag pans · Esc returns to Select";
   } else if (tool.kind === "text") {
     hint = "Click the canvas to add a note · Esc returns to Select";
+  } else if (selection) {
+    hint = "Double-click a part or note to edit · right-click for rotate, delete, inspect";
   }
+
+  /* ---------------------- floating editor & context menu ---------------------- */
+
+  const toScreen = (wx: number, wy: number): Point => ({ x: wx * view.zoom + view.panX, y: wy * view.zoom + view.panY });
+  const quickComp = quickEdit?.kind === "component" ? schematic.components.find((c) => c.id === quickEdit.id) ?? null : null;
+  const quickNote = quickEdit?.kind === "text" ? schematic.texts.find((t) => t.id === quickEdit.id) ?? null : null;
+  const draftNote = quickEdit?.kind === "new-text" ? quickEdit : null;
+  let quickPos: Point | null = null;
+  if (quickComp) {
+    quickPos = placePopover(toScreen(quickComp.x, quickComp.y), { w: size.w, h: size.h }, { w: 286, h: 232 }, "below");
+  } else if (quickNote) {
+    quickPos = placePopover(toScreen(quickNote.x, quickNote.y), { w: size.w, h: size.h }, { w: 286, h: 146 }, "below");
+  } else if (draftNote) {
+    quickPos = placePopover(toScreen(draftNote.x, draftNote.y), { w: size.w, h: size.h }, { w: 286, h: 146 }, "below");
+  }
+
+  const menuItems: { label: string; icon?: IconName; danger?: boolean; action: () => void }[] = [];
+  if (menu) {
+    const t = menu.target;
+    if (t.kind === "component") {
+      const comp = schematic.components.find((c) => c.id === t.id);
+      if (comp && isQuickEditable(comp)) {
+        menuItems.push({
+          label: hasEditableValue(comp.type) ? "Edit value…" : "Rename…",
+          action: () => openQuickEdit({ kind: "component", id: t.id }),
+        });
+      }
+      menuItems.push({ label: "Rotate", icon: "rotate", action: () => rotateItem(t.id) });
+      menuItems.push({ label: "Inspect", icon: "panelRight", action: () => inspectItem({ kind: "component", id: t.id }) });
+      menuItems.push({ label: "Delete", icon: "trash", danger: true, action: () => deleteItem(t) });
+    } else if (t.kind === "text") {
+      menuItems.push({ label: "Edit text…", action: () => openQuickEdit({ kind: "text", id: t.id }) });
+      menuItems.push({ label: "Delete", icon: "trash", danger: true, action: () => deleteItem(t) });
+    } else if (t.kind === "wire") {
+      menuItems.push({ label: "Delete wire", icon: "trash", danger: true, action: () => deleteItem(t) });
+    } else {
+      menuItems.push({
+        label: "Fit to view",
+        icon: "fit",
+        action: () => {
+          setMenu(null);
+          fitToSchematic();
+        },
+      });
+    }
+  }
+  const menuPos = menu
+    ? placePopover({ x: menu.x, y: menu.y }, { w: size.w, h: size.h }, { w: 196, h: menuItems.length * 32 + 14 }, "cursor")
+    : null;
 
   return (
     <div
@@ -579,7 +1085,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       onPointerCancel={onPointerCancel}
       onPointerLeave={onPointerLeave}
       onDoubleClick={onDoubleClick}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={onContextMenu}
       onDragStart={(e) => e.preventDefault()}
     >
       <canvas ref={canvasRef} className="canvas-surface" style={{ width: "100%", height: "100%" }} />
@@ -588,8 +1094,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         <div className="canvas-empty" aria-hidden="true">
           <div className="canvas-empty-title">Blank sheet</div>
           <div className="canvas-empty-text">
-            Pick a part from the library, drop a reusable block from Design Controls, or open a built-in example from the
-            Gallery.
+            Pick a part from the toolbar, then click the sheet to place it. Double-click any part to set its value.
           </div>
         </div>
       )}
@@ -610,6 +1115,71 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           Fit
         </button>
       </div>
+
+      {quickPos && (quickComp || quickNote || draftNote) && (
+        <div
+          ref={quickRef}
+          className="canvas-popover"
+          style={{ left: quickPos.x, top: quickPos.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {quickComp && quickEdit?.kind === "component" ? (
+            <ComponentQuickEdit
+              comp={quickComp}
+              onApply={(patch) => applyComponentEdit(quickComp.id, patch)}
+              onRotate={() => rotateItem(quickComp.id)}
+              onDelete={() => deleteItem({ kind: "component", id: quickComp.id })}
+              onInspect={() => inspectItem({ kind: "component", id: quickComp.id })}
+              onCancel={closeFloating}
+            />
+          ) : quickNote && quickEdit?.kind === "text" ? (
+            <TextQuickEdit
+              note={quickNote}
+              onApply={(text) => applyTextEdit(quickNote.id, text)}
+              onDelete={() => deleteItem({ kind: "text", id: quickNote.id })}
+              onCancel={closeFloating}
+            />
+          ) : draftNote ? (
+            <TextQuickEdit
+              note={{ id: "draft-note", text: "" }}
+              isNew
+              onApply={(text) => applyNewText({ x: draftNote.x, y: draftNote.y }, text)}
+              onDelete={() => {
+                closeFloating();
+                onToolChange({ kind: "select" });
+              }}
+              onCancel={() => {
+                closeFloating();
+                onToolChange({ kind: "select" });
+              }}
+            />
+          ) : null}
+        </div>
+      )}
+
+      {menu && menuPos && (
+        <div
+          ref={menuRef}
+          className="canvas-menu"
+          role="menu"
+          aria-label="Canvas options"
+          style={{ left: menuPos.x, top: menuPos.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {menuItems.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={`canvas-menu-item${item.danger ? " is-danger" : ""}`}
+              onClick={item.action}
+            >
+              {item.icon ? <Icon name={item.icon} size={13} /> : <span className="menu-icon-pad" />}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -877,6 +877,175 @@
   color: var(--ui-text-primary);
 }
 
+/* -------------------- canvas quick edit & context menu ------------------- */
+
+.canvas-popover {
+  position: absolute;
+  z-index: 30;
+  width: 286px;
+  max-width: calc(100% - 16px);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.quick-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--ui-bg-panel);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 12px;
+  box-shadow: var(--ui-shadow);
+  animation: an-fade-in 0.1s ease;
+}
+
+.quick-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quick-edit-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ui-text-primary);
+}
+
+.quick-edit-type {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ui-text-faint);
+}
+
+.quick-edit-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-faint);
+}
+
+.quick-edit-close:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+
+.quick-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+
+.quick-field .input {
+  width: 100%;
+}
+
+.quick-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quick-edit-spacer {
+  flex: 1;
+}
+
+.quick-edit-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+
+.quick-edit-hint {
+  font-size: 10.5px;
+  color: var(--ui-text-faint);
+}
+
+.quick-edit-hint kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-bg-elevated);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-size: 10px;
+}
+
+.canvas-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 196px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--ui-bg-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  box-shadow: var(--ui-shadow);
+  animation: an-fade-in 0.1s ease;
+}
+
+.canvas-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.canvas-menu-item:hover {
+  background: var(--ui-bg-hover);
+}
+
+.canvas-menu-item svg {
+  flex: 0 0 auto;
+  color: var(--ui-text-muted);
+}
+
+.canvas-menu-item .menu-icon-pad {
+  width: 13px;
+  flex: 0 0 13px;
+}
+
+.canvas-menu-item.is-danger {
+  color: var(--ui-danger);
+}
+
+.canvas-menu-item.is-danger svg {
+  color: currentColor;
+}
+
+.canvas-menu-item.is-danger:hover {
+  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+}
+
 /* ------------------------------- status bar ------------------------------ */
 
 .statusbar {

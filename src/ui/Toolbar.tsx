@@ -27,9 +27,11 @@ const QUICK_PARTS: { type: CompType; label: string; title: string }[] = [
   { type: "R", label: "R", title: "Resistor" },
   { type: "C", label: "C", title: "Capacitor" },
   { type: "L", label: "L", title: "Inductor" },
+  { type: "D", label: "D", title: "Diode" },
+  { type: "V", label: "V", title: "DC voltage source" },
+  { type: "I", label: "I", title: "DC current source" },
   { type: "NMOS", label: "NMOS", title: "NMOS transistor" },
   { type: "PMOS", label: "PMOS", title: "PMOS transistor" },
-  { type: "V", label: "V", title: "DC voltage source" },
   { type: "GND", label: "GND", title: "Ground reference" },
   { type: "PORT", label: "Port", title: "Named signal port" },
 ];
@@ -160,23 +162,25 @@ export const Toolbar: React.FC<ToolbarProps> = (p) => {
       <div className="toolbar-group">
         <button
           type="button"
-          className={`tool-btn tool-btn-icon${p.libraryOpen ? " is-active" : ""}`}
+          className={`tool-btn${p.libraryOpen ? " is-active" : ""}`}
           onClick={p.onToggleLibrary}
-          title="Toggle library panel"
-          aria-label="Toggle library panel"
+          title="More parts — open the full parts library"
+          aria-label="More parts"
           aria-pressed={p.libraryOpen}
         >
           <Icon name="panelLeft" size={15} />
+          <span className="hide-sm">More parts</span>
         </button>
         <button
           type="button"
-          className={`tool-btn tool-btn-icon${p.rightOpen ? " is-active" : ""}`}
+          className={`tool-btn${p.rightOpen ? " is-active" : ""}`}
           onClick={p.onToggleRight}
-          title="Toggle netlist and testbench panel"
-          aria-label="Toggle netlist panel"
+          title="Open the side panel: Netlist, Inspect, Study and Simulate"
+          aria-label="Side panel"
           aria-pressed={p.rightOpen}
         >
           <Icon name="panelRight" size={15} />
+          <span className="hide-sm">Panel</span>
         </button>
       </div>
     </div>

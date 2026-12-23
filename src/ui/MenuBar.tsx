@@ -112,7 +112,7 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
 
   return (
     <header className="menubar" ref={barRef}>
-      <button type="button" className="brand" onClick={() => p.onView("gallery")} title="AttriNano Devices — Schematic Studio">
+      <button type="button" className="brand" onClick={() => p.onView("editor")} title="AttriNano Devices — Schematic Studio — back to the schematic">
         <span className="brand-mark" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 32 32" fill="none">
             <rect width="32" height="32" rx="8" fill="currentColor" opacity="0.12" />
@@ -156,6 +156,11 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
             <MenuItem icon="copy" label="Copy netlist" disabled={!p.canEdit} onClick={run(p.onCopyNetlist)} />
             <div className="menu-sep" />
             <MenuItem icon="share" label="Share to Gallery…" disabled={!p.canEdit} onClick={run(p.onPublish)} />
+            <MenuItem
+              icon="user"
+              label={p.author ? `Local profile: ${p.author}` : "Local profile…"}
+              onClick={run(p.onProfile)}
+            />
           </>
         )}
         {group(
@@ -175,14 +180,14 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
           "circuit",
           "Circuit",
           <>
-            <MenuItem icon="shield" label="Check schematic" disabled={!p.canEdit} onClick={run(p.onCheck)} />
             <MenuItem
               icon="play"
-              label={p.simulating ? "Simulation running…" : "Run transient simulation"}
+              label={p.simulating ? "Simulation running…" : "Run simulation"}
               shortcut="Ctrl+Enter"
               disabled={!p.canEdit || p.simulating}
               onClick={run(p.onSimulate)}
             />
+            <MenuItem icon="shield" label="Check schematic" disabled={!p.canEdit} onClick={run(p.onCheck)} />
             <div className="menu-sep" />
             <MenuItem icon="blocks" label="Open design blocks" onClick={run(() => p.onView("controls"))} />
           </>
@@ -192,10 +197,11 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
           "View",
           <>
             <MenuItem label="Dot grid" checked={p.gridOn} disabled={!p.canEdit} onClick={run(p.onToggleGrid)} />
-            <MenuItem label="Library panel" checked={p.libraryOpen} disabled={!p.canEdit} onClick={run(p.onToggleLibrary)} />
-            <MenuItem label="Netlist and testbench panel" checked={p.rightOpen} disabled={!p.canEdit} onClick={run(p.onToggleRight)} />
+            <MenuItem label="Parts library" checked={p.libraryOpen} disabled={!p.canEdit} onClick={run(p.onToggleLibrary)} />
+            <MenuItem label="Side panel" checked={p.rightOpen} disabled={!p.canEdit} onClick={run(p.onToggleRight)} />
             <div className="menu-sep" />
             <MenuItem icon="help" label="Keyboard shortcuts" onClick={run(p.onHelp)} />
+            <MenuItem icon="bug" label="Report a bug…" onClick={run(p.onReportBug)} />
           </>
         )}
       </div>
@@ -204,35 +210,13 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         <ThemeSwitcher compact />
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={p.onProfile}
-          title={p.author ? `Local profile: ${p.author}` : "Set up a local profile"}
-        >
-          <Icon name="user" size={14} />
-          <span className="hide-sm">{p.author || "Sign in"}</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={p.onPublish}
-          disabled={!p.canEdit}
-          title="Publish a snapshot of the active schematic to the local gallery"
-        >
-          <Icon name="share" size={14} />
-          <span className="hide-md">Share to Gallery</span>
-        </button>
-        <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={p.onReportBug} title="Report a bug" aria-label="Report a bug">
-          <Icon name="bug" size={15} />
-        </button>
-        <button
-          type="button"
           className="btn btn-primary btn-sm menubar-sim"
           onClick={p.onSimulate}
           disabled={!p.canEdit || p.simulating}
-          title="Run a transient simulation of the active schematic (Ctrl+Enter)"
+          title="Run a transient simulation and show the waveforms (Ctrl+Enter)"
         >
           {p.simulating ? <span className="spinner spinner-sm" aria-hidden="true" /> : <Icon name="play" size={13} />}
-          <span>{p.simulating ? "Running…" : "Simulate"}</span>
+          <span>{p.simulating ? "Running…" : "Run"}</span>
         </button>
       </div>
     </header>

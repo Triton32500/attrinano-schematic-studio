@@ -71,7 +71,7 @@ export const GalleryView: React.FC<GalleryViewProps> = (p) => {
           </p>
           <div className="hero-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={p.onOpenEditor}>
-              <Icon name="select" size={15} /> Open the editor
+              <Icon name="select" size={15} /> Open the schematic
             </button>
             <button type="button" className="btn btn-ghost btn-lg" onClick={p.onOpenControls}>
               <Icon name="blocks" size={15} /> Browse design blocks

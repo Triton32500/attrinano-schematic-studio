@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { CircuitDocument, Schematic, Selection } from "../model/types";
-import { COMPONENT_DEFS, snapValue } from "../model/catalog";
+import { COMPONENT_DEFS, snapValue, VALUE_TYPES, valuePlaceholder } from "../model/catalog";
 import { extractNets, type SchematicCheck } from "../netlist/netExtraction";
 import { countPins, FORMATS, PROCESSES, PROCESS_LIST } from "../netlist/spiceExport";
 import { EXAMPLE_CIRCUITS } from "../data/examples";
@@ -11,26 +11,8 @@ import { WaveformPlotter, formatWaveformValue } from "../waveform/WaveformPlotte
 import { useTheme } from "../theme/ThemeContext";
 import { getGuide } from "../data/guides";
 import { Icon } from "./icons";
-import type { CompType } from "../model/types";
 
 export type RightTab = "netlist" | "inspect" | "study" | "simulate";
-
-/** Component types whose `value` field maps onto an exported netlist parameter. */
-const VALUE_TYPES = new Set<CompType>([
-  "R",
-  "C",
-  "L",
-  "V",
-  "I",
-  "VSIN",
-  "VPULSE",
-  "ISIN",
-  "BATTERY",
-  "BIAS",
-  "NMOS",
-  "PMOS",
-  "OPAMP",
-]);
 
 export interface SimEntry {
   status: "running" | "ok" | "error";
@@ -364,12 +346,7 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
                   {visibleParts.map((c) => {
                     const def = COMPONENT_DEFS[c.type];
                     const hasValue = VALUE_TYPES.has(c.type);
-                    const placeholder =
-                      c.type === "NMOS" || c.type === "PMOS"
-                        ? "W=10u L=1u"
-                        : c.type === "OPAMP"
-                          ? "A=1e5"
-                          : def.defaultValue || "—";
+                    const placeholder = valuePlaceholder(c.type);
                     return (
                       <div key={c.id} role="listitem" className={`part-row${selectedId === c.id ? " is-selected" : ""}`}>
                         <button
@@ -1062,8 +1039,8 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
   }
 
   return (
-    <aside className="right-panel" aria-label="Netlist and testbench">
-      <div className="panel-tabs" role="tablist" aria-label="Right panel">
+    <aside className="right-panel" aria-label="Side panel: netlist, inspect, study and simulation">
+      <div className="panel-tabs" role="tablist" aria-label="Side panel tabs">
         {TAB_LABELS.map((t) => {
           const active = p.tab === t.id;
           return (

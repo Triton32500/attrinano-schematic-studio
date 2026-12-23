@@ -1,20 +1,30 @@
 # AttriNano Devices — Schematic Studio
 
-Browser-based schematic capture, netlist synthesis, transient simulation, and design-control traceability workspace by **AttriNano Devices**.
+A simple online chip design studio: browser-based schematic capture, netlist synthesis, transient simulation, and design-control traceability by **AttriNano Devices**.
 
 Everything runs in the browser: there is no backend and no runtime network access. Saves, published snapshots, traceability overrides, and preferences stay on the local device.
 
+## Simple by default
+
+The Studio opens straight on the schematic with a worked amplifier loaded, so the whole loop is: pick a part, click the sheet, type its value, press **Run**, and read the waveforms.
+
+- **Schematic-first shell** — boot view is the editor with the library and side panel closed; the top bar keeps only the five theme swatches and a primary **Run** button. Supporting actions live in the File / Edit / Circuit / View menus. Navigation is **Schematic**, **Examples**, **Guides**, **Blocks**.
+- **Place and size in one motion** — ten quick parts (`R C L D V I NMOS PMOS GND Port`) sit on the toolbar; **More parts** opens the full library. Placing a part opens a compact value card in place with the value selected, so you type and press Enter. Double-click any part or note (or press Enter on a selection) to edit it again; right-click for Edit value / Rename, Rotate, Inspect, Delete. The Text tool edits a note in place.
+- **Panels when needed** — **Run** opens the side panel on Simulate with waveforms; Check with findings opens Netlist; Inspect opens Inspect; clicking **Panel** or the brand/Examples/Guides/Blocks nav is always available. The full value table and editable deck remain in the Netlist tab.
+
+See `docs/adr/0007-simple-schematic-first-shell.md`.
+
 ## Capabilities
 
-- **Gallery** — built-in reference circuits with live thumbnails, search and category filters, locally published snapshots, saved projects, and entry points to open, read the guide, or study a circuit.
-- **Editor shell** — menu bar, tool ribbon, document tabs, component library, editable Netlist / Inspector / Study / Simulate right panel, waveform plotter, and status bar.
-- **Schematic canvas** — 20 px dot grid with 10 px snap, orthogonal wire routing, drag, rotate, delete, pan/zoom, text notes, and live placement preview.
+- **Examples (Gallery)** — built-in reference circuits with live thumbnails, search and category filters, locally published snapshots, saved projects, and entry points to open, read the guide, or study a circuit.
+- **Editor shell** — menu bar (File / Edit / Circuit / View), tool ribbon with quick parts, document tabs, collapsible library, collapsible Netlist / Inspect / Study / Simulate side panel, waveform plotter, and status bar.
+- **Schematic canvas** — 20 px dot grid with 10 px snap, orthogonal wire routing, drag, rotate, delete, pan/zoom, text notes, live placement preview, an on-canvas quick value editor, and a right-click component menu.
 - **Component library** — NMOS/PMOS MOSFETs, NPN/PNP BJTs, diodes, R/C/L passives, DC and waveform sources, supplies, ground, ports, terminals, no-connects, probes, and an ideal op-amp.
 - **Netlist synthesis and editing** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models. The Netlist tab adds a filterable **component value table** for every part on the sheet and an **editable deck** with the generated netlist as its base. "Apply values to schematic" parses edited element values (R, C, L, sources and waveforms, MOS `W`/`L`/`M`, op-amp gain) back onto the schematic via `src/netlist/deckEdit.ts`; unmatched deck lines are reported and kept in the edited deck. An edited flat SPICE deck is copied, exported, and simulated directly with the testbench `.tran` settings.
 - **Transient simulation** — in-browser modified-nodal-analysis engine in a Web Worker and a multi-trace waveform panel.
 - **Circuit guides** — a long-form reading page for every built-in example: how to read the schematic, a part-by-part role table, step-by-step operation, key equations, real applications, speed/transition/accuracy limits, a design checklist, common mistakes, FAQ, and related topics. The **I2C Open-Drain Bus Driver** guide covers wired-AND sharing, arbitration, pull-up selection, bus-capacitance limits, and rise/fall-time budgets across speed modes.
-- **Design Controls** — reusable controlled blocks, requirements, verification evidence, risk items with RPN, change history, a computed traceability matrix, local status overrides, standalone block simulation, and CSV / Markdown exports.
-- **Circuit index** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples and guides.
+- **Blocks (Design Controls)** — reusable controlled blocks, requirements, verification evidence, risk items with RPN, change history, a computed traceability matrix, local status overrides, standalone block simulation, and CSV / Markdown exports.
+- **Guides (circuit index)** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples and guides.
 - **Local-first storage** — IndexedDB for saved documents, `localStorage` for published circuits, profile, theme, and traceability overrides; JSON import/export, PNG export, and netlist download.
 - **Five themes** — `white` (default light), `grey` (soft light grey), `dark-red`, `green`, and `blue`. Old saved theme ids fall back to `white`.
 
@@ -75,7 +85,7 @@ Output goes to `dist/`. The build emits `404.html` and `.nojekyll` for static ho
 
 | Path | Responsibility |
 | --- | --- |
-| `src/model/` | Domain types, component catalog, geometry helpers |
+| `src/model/` | Domain types, component catalog, geometry helpers, shared value-editing contract |
 | `src/render/` | Canvas glyph drawing |
 | `src/canvas/` | Controlled interactive schematic canvas |
 | `src/netlist/` | Topological net extraction, circuit check, SPICE/Spectre export |
@@ -86,7 +96,7 @@ Output goes to `dist/`. The build emits `404.html` and `.nojekyll` for static ho
 | `src/blocks/` | Design blocks, design records, traceability functions |
 | `src/data/` | Built-in examples (7), circuit index, and long-form circuit guides |
 | `src/theme/`, `src/styles/` | Theme providers, tokens, and stylesheets |
-| `src/ui/`, `src/app/` | React views, panels, modals, and the app shell |
+| `src/ui/`, `src/app/` | React views, panels, modals, floating-UI placement helper, and the app shell |
 
 Domain vocabulary lives in `GLOSSARY.md`; decisions are recorded in `docs/adr/`.
 

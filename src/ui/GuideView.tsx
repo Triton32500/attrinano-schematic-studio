@@ -43,7 +43,7 @@ export const GuideView: React.FC<GuideViewProps> = ({ guideId, onBack, onOpenExa
           <Icon name="book" size={22} />
           <strong>That circuit guide is not available.</strong>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-            <Icon name="undo" size={13} /> Back to Learn
+            <Icon name="undo" size={13} /> Back to Guides
           </button>
         </div>
       </div>
@@ -65,7 +65,7 @@ export const GuideView: React.FC<GuideViewProps> = ({ guideId, onBack, onOpenExa
         <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
           <Icon name="undo" size={13} /> All guides
         </button>
-        <span className="guide-crumb">Learn / Circuit guides / {example.title}</span>
+        <span className="guide-crumb">Guides / Circuit guides / {example.title}</span>
         <div className="guide-topbar-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.print()} title="Print or save this guide as PDF">
             <Icon name="file" size={13} /> Print

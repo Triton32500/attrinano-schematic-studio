@@ -20,24 +20,29 @@ Domain language for the Studio. Use these terms exactly in code, UI copy, tests,
 - **Port** — a named signal entry/exit drawn on the schematic and exported as a subcircuit terminal. In code, the `PORT` component.
 - **No-connect marker** — an explicit "leave open" flag drawn on an unused pin; excluded from net extraction.
 - **Text note** — free annotation on the schematic with no electrical meaning.
+- **Quick editor** — the floating canvas card that edits a component's reference designator and value (or a port's net name) or a text note in place. It opens when a part is placed, on double-click, on Enter for the selection, or from the canvas menu; Enter applies and Escape closes.
+- **Canvas menu** — the right-click context menu on the schematic: Edit value / Rename, Rotate, Inspect, Delete, and Fit to view. Right-clicking while a drawing tool is active returns to Select.
+- **Quick parts** — the ten common parts pinned to the toolbar (`R`, `C`, `L`, `D`, `V`, `I`, `NMOS`, `PMOS`, `GND`, `Port`). **More parts** opens the full library.
+- **Value-editing contract** — `VALUE_TYPES`, `hasEditableValue`, and `valuePlaceholder` in `src/model/catalog.ts`, shared by the quick editor, Inspector, and component value table so every surface agrees on which parts carry a value.
 - **Snap grid** — logical 10-unit grid used for placement and wiring; **dot grid** — 20-unit visual guide.
 
 ## Documents and workspace
 
 - **Circuit document** (or **document**) — the unit of work: a name, description, schematic, chosen netlist format and process, optional source example, and save timestamp. A **tab** is the editor's view of one open document.
 - **Workspace** — the set of open documents and which one is active. The workspace is not itself saved; documents are.
-- **Library** (or **shelf**) — the left panel listing the component catalog, grouped by category, with search.
-- **Inspector** — the right-panel view for editing the selected component's/note's properties.
-- **Netlist panel** — the right-panel tab showing the synthesized netlist for the active document, its format and process, the circuit-check banner, the editable **component value table**, and the **deck editor**.
+- **Library** (or **shelf**) — the left panel listing the component catalog, grouped by category, with search. It starts closed and is toggled by **More parts** or the View menu.
+- **Schematic-first shell** — the default editor boot: the schematic fills the workspace with the library and side panel closed, and the top bar keeps only the theme swatches and the **Run** button.
+- **Run** — the primary top-bar action (also Circuit → Run simulation and `Ctrl+Enter`). It opens the side panel on its **Simulate** tab and runs the transient testbench.
+- **Netlist panel** — the right-panel tab showing the synthesized netlist for the active document, its format and process, the circuit-check banner, the editable **component value table**, and the **deck editor**. A circuit check with errors or warnings opens this tab.
 - **Component value table** — the list of the active schematic's components in the Netlist panel, with reference, type, and an inline value editor per part. Choosing a reference selects that component on the canvas.
 - **Editable deck** (or **deck override**) — hand-edited netlist text for an open document. The generated netlist remains its base; the override is ephemeral (cleared when the document closes) and is flagged **stale** when the schematic or testbench settings change after editing. It is copied, exported, and — in flat SPICE format — simulated in place of the generated deck.
 - **Apply values to schematic** — parsing the edited deck's element lines (`src/netlist/deckEdit.ts`) and writing matching R/C/L, source/waveform, MOS `W`/`L`/`M`, and op-amp gain values back onto the schematic. Deck elements with no schematic counterpart are reported in the **unmatched** list and remain in the edited deck only.
-- **Inspector** — the right-panel tab for editing the active document's metadata and the selected component's, wire's, or note's properties. (See above.)
-- **Study panel** — the right-panel tab showing the engineering breakdown of the active example document or reusable block, with a link to its full circuit guide.
+- **Inspector** — the right-panel tab for editing the active document's metadata and the selected component's, wire's, or note's properties; the canvas menu's Inspect action opens it.
+- **Study panel** — the right-panel tab showing the engineering breakdown of the active example document or reusable block, with a link to its full circuit guide. Opening an example selects this tab without forcing the side panel open.
 - **Circuit guide** — the long-form reading page for a built-in example: schematic anatomy, part-by-part roles, step-by-step operation, equations, applications, speed and transition limits, design checklist, common mistakes, FAQ, and related topics. Guides are bundled original content (`src/data/guides.ts`) with no network assets.
 - **Simulate panel** — the right-panel tab holding transient settings (step, stop time), the Run control, run statistics, and the waveform panel.
 - **Status bar** — the bottom strip: transient message, save state, document counts (components, wires, nets, pins), circuit-check chip, simulation state, shortcut hint, and the "Local only" badge.
-- **View** — one of the top-level destinations: **Gallery**, **Editor**, **Design Controls**, **Learn**, or the contextual **Circuit guide** page.
+- **View** — one of the top-level destinations: **Schematic** (`editor`, the default), **Examples** (`gallery`), **Guides** (`learn`), **Blocks** (`controls`), or the contextual **Circuit guide** page (`guide`, highlighted under Guides).
 - **Theme** — one of five palettes: **White** (default), **Grey**, **Dark Red**, **Green**, or **Blue**. CSS variables drive both chrome and canvas. Stored under `an_theme`; an unknown saved id falls back to White.
 - **Project info** — the summary of the active document: counts of components, wires, nets, and pins, plus process, format, and save state.
 - **Local profile** — the optional display name stored in this browser for published snapshots. It is not an account.
@@ -79,6 +84,6 @@ The Design Controls view applies design-history practice inspired by ISO 13485 t
 ## Publishing
 
 - **Published circuit** — a snapshot of a document that the user shared to the local gallery from this browser, with title, author, description, process, schematic, and publish timestamp.
-- **Gallery** — the view presenting built-in example circuits, published snapshots, and saved projects, with previews and entry points to open, study, or remove them.
+- **Examples** (the **Gallery** view, `gallery`) — the view presenting built-in example circuits, published snapshots, and saved projects, with previews and entry points to open, study, or remove them.
 - **Local only** — the standing promise that the Studio makes no network requests: all data (saves, snapshots, profile, overrides) stays in this browser's storage.
 - **Release bundle** — the static site produced by `npm run build` in `dist/` (plus the `dist.zip` archive made by `npm run package`), ready to upload to any static host.

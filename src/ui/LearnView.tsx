@@ -36,7 +36,7 @@ export const LearnView: React.FC<LearnViewProps> = ({ onOpenExample, onOpenGuide
   return (
     <div className="page learn-page">
       <header className="page-head">
-        <div className="eyebrow">Learn</div>
+        <div className="eyebrow">Guides</div>
         <h1>Analog and mixed-signal building blocks</h1>
         <p className="page-lead">
           {CIRCUIT_INDEX.length} original reference notes across {INDEX_CATEGORIES.length} areas of analog design. {exampleCount} topics
