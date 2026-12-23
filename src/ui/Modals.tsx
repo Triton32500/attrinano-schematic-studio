@@ -7,7 +7,7 @@ import { SchematicThumb } from "./SchematicThumb";
 
 /* --------------------------------- base --------------------------------- */
 
-const Modal: React.FC<{
+export const Modal: React.FC<{
   title: string;
   subtitle?: string;
   onClose: () => void;
@@ -216,7 +216,7 @@ export const ConfirmCloseDialog: React.FC<{ name: string; onCancel: () => void; 
 const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Double-click a part", action: "Edit its reference and value on the sheet" },
   { keys: "Enter (with a part selected)", action: "Edit the selected component or note" },
-  { keys: "Right-click", action: "Component menu: edit value, rotate, inspect or delete" },
+  { keys: "Right-click", action: "Component menu: edit value, attributes, rotate, inspect or delete" },
   { keys: "V", action: "Select / move tool" },
   { keys: "W", action: "Wire tool — click pins or grid points, Enter or click the last point to finish" },
   { keys: "T", action: "Text note tool — click the sheet, type the label, press Enter" },

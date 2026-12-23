@@ -5,14 +5,19 @@
  *  - linear R / C / L with backward-Euler companions
  *  - independent DC, SIN, PULSE (shorthand + full SPICE form), PWL and EXP sources
  *  - linear controlled sources: E (VCVS), G (VCCS), F (CCCS), H (CCVS)
- *  - ideal op-amps as voltage-controlled voltage sources
+ *  - op-amps with finite gain, output resistance (RO) and gain-bandwidth pole (GBW)
  *  - square-law MOSFETs with triode/saturation regions, fixed-point linearised per step
  *  - PN diodes linearised around the previous iterate
  *  - NPN / PNP bipolar transistors (Ebers-Moll transport model, Newton-linearised)
+ *  - `.model` cards and per-instance `KEY=value` overrides for device parameters
+ *  - passive parasitics (R Cpar/Lser, C Rser/Lser/Rpar, L Rser/Cpar/Rpar)
  *  - dense Gaussian elimination with partial pivoting
  *
- * See docs/adr/0003-compact-transient-engine.md for scope and limits.
+ * See docs/adr/0003-compact-transient-engine.md and
+ * docs/adr/0008-device-model-and-parameter-editing.md for scope and limits.
  */
+
+import { MODEL_DEFAULTS } from "../model/params";
 
 export interface Waveform {
   name: string;
@@ -53,10 +58,23 @@ type Element =
   | { kind: "G"; a: string; b: string; cp: string; cn: string; gm: number }
   | { kind: "F"; name: string; a: string; b: string; vsrc: string; gain: number }
   | { kind: "H"; name: string; a: string; b: string; vsrc: string; rm: number }
-  | { kind: "M"; d: string; g: string; s: string; model: string; w: number; l: number; mult: number }
-  | { kind: "D"; a: string; k: string }
-  | { kind: "Q"; c: string; b: string; e: string; model: string; pnp: boolean }
-  | { kind: "OPAMP"; inp: string; inn: string; out: string; gain: number };
+  | {
+      kind: "M";
+      d: string;
+      g: string;
+      s: string;
+      model: string;
+      p: boolean;
+      w: number;
+      l: number;
+      mult: number;
+      vto: number;
+      kp: number;
+      lambda: number;
+    }
+  | { kind: "D"; a: string; k: string; is: number; n: number }
+  | { kind: "Q"; c: string; b: string; e: string; model: string; pnp: boolean; bf: number; is: number; br: number }
+  | { kind: "OPAMP"; inp: string; inn: string; out: string; gain: number; ro: number; gbw: number };
 
 const SUFFIX: Record<string, number> = {
   t: 1e12,
@@ -71,13 +89,18 @@ const SUFFIX: Record<string, number> = {
 
 function toNum(raw: string, fallback = 0): number {
   if (!raw) return fallback;
-  const s = raw.trim().replace(/[µμ]/g, "u").replace(/Ω|ohms?/gi, "");
+  const s = raw.trim().replace(/[µμ]/g, "u").replace(/Ω|ohms?/gi, "").replace(/\s+/g, "");
   const m = s.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([A-Za-z]*)$/);
   if (!m) return fallback;
   let v = parseFloat(m[1]);
-  const suf = m[2].toLowerCase();
-  if (suf.startsWith("meg")) v *= 1e6;
-  else if (suf.length && SUFFIX[suf[0]] !== undefined) v *= SUFFIX[suf[0]];
+  // Drop a trailing unit symbol so "1MHz", "10kΩ" and "100nF" read naturally.
+  const suf = m[2].replace(/(Hz|F|H|V|A|s)$/i, "");
+  const low = suf.toLowerCase();
+  if (low.startsWith("meg")) v *= 1e6;
+  // Upper-case M alone means mega in the Studio editor (matching the exporter's
+  // `spiceNumber`), while lower-case m is milli.
+  else if (suf === "M") v *= 1e6;
+  else if (low.length && SUFFIX[low[0]] !== undefined) v *= SUFFIX[low[0]];
   return isFinite(v) ? v : fallback;
 }
 
@@ -211,11 +234,83 @@ function sourceValue(shape: SourceShape, t: number): number {
   }
 }
 
+interface ModelCard {
+  kind: "mos" | "diode" | "bjt" | "other";
+  polarity?: "n" | "p";
+  vto?: number;
+  kp?: number;
+  lambda?: number;
+  is?: number;
+  n?: number;
+  rs?: number;
+  bf?: number;
+  br?: number;
+}
+
 interface ParsedNetlist {
   elements: Element[];
   tstep: number;
   tstop: number;
   printNodes: string[] | "all";
+}
+
+function numberOrUndefined(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const v = toNum(raw, NaN);
+  return Number.isFinite(v) ? v : undefined;
+}
+
+/** Parse `KEY=value` assignments out of an instance line tail or model card. */
+function paramMap(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;()]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) out[m[1].toUpperCase()] = m[2];
+  return out;
+}
+
+/** Parse a `.model NAME TYPE (KEY=value ...)` card. Unknown types are kept as "other". */
+function parseModelCard(line: string): { name: string; card: ModelCard } | null {
+  const m = line.match(/^\.model\s+(\S+)\s+(\S+)\s*(.*)$/i);
+  if (!m) return null;
+  const name = m[1].toLowerCase();
+  const type = m[2].toUpperCase();
+  const params = paramMap(m[3] || "");
+  const card: ModelCard = { kind: "other" };
+  if (/PMOS|PFET/i.test(type)) {
+    card.kind = "mos";
+    card.polarity = "p";
+  } else if (/NMOS|NFET/i.test(type)) {
+    card.kind = "mos";
+    card.polarity = "n";
+  } else if (/^NPN/i.test(type)) {
+    card.kind = "bjt";
+    card.polarity = "n";
+  } else if (/^PNP/i.test(type)) {
+    card.kind = "bjt";
+    card.polarity = "p";
+  } else if (/^D($|_|\d)/i.test(type) || /^DIODE/i.test(type)) {
+    card.kind = "diode";
+  }
+  if (card.kind === "mos") {
+    card.vto = numberOrUndefined(params.VTO);
+    card.kp = numberOrUndefined(params.KP);
+    card.lambda = numberOrUndefined(params.LAMBDA);
+  } else if (card.kind === "diode") {
+    card.is = numberOrUndefined(params.IS);
+    card.n = numberOrUndefined(params.N);
+    card.rs = numberOrUndefined(params.RS);
+  } else if (card.kind === "bjt") {
+    card.bf = numberOrUndefined(params.BF);
+    card.is = numberOrUndefined(params.IS);
+    card.br = numberOrUndefined(params.BR);
+  }
+  return { name, card };
+}
+
+function isPmosModel(model: string, card?: ModelCard): boolean {
+  if (card && card.kind === "mos" && card.polarity) return card.polarity === "p";
+  return /p(mos|fet)/i.test(model) || /^p(?=[_-]|$)/i.test(model);
 }
 
 function parseNetlist(text: string): ParsedNetlist {
@@ -227,6 +322,38 @@ function parseNetlist(text: string): ParsedNetlist {
     else joined.push(line);
   }
 
+  // First pass: collect `.model` cards and the exported AN_OPAMP macro gain so
+  // element lines can be parsed independently of line order.
+  const models = new Map<string, ModelCard>();
+  let opampMacroGain: number | null = null;
+  let scanOpamp = false;
+  for (const line of joined) {
+    if (line.startsWith("*")) continue;
+    const low = line.toLowerCase();
+    if (low.startsWith(".subckt")) {
+      scanOpamp = /\ban_opamp\b/i.test(line);
+      continue;
+    }
+    if (low.startsWith(".ends")) {
+      scanOpamp = false;
+      continue;
+    }
+    if (scanOpamp) {
+      if (opampMacroGain === null && /^e\S*\s/i.test(line)) {
+        const toks = line.split(/\s+/);
+        if (toks.length >= 6) {
+          const g = numberOrUndefined(toks[5]);
+          if (g !== undefined) opampMacroGain = g;
+        }
+      }
+      continue;
+    }
+    if (/^\.model\s/i.test(line)) {
+      const parsed = parseModelCard(line);
+      if (parsed) models.set(parsed.name, parsed.card);
+    }
+  }
+
   const elements: Element[] = [];
   let tstep = 1e-3;
   let tstop = 10e-3;
@@ -235,6 +362,9 @@ function parseNetlist(text: string): ParsedNetlist {
   // natively, and the internal `out`/`inp`/`inn` nodes must not collide with
   // circuit nodes of the same name. Other `.subckt` bodies are read as flat.
   let skippingOpamp = false;
+  let internalCounter = 0;
+  const freshNode = () => `__an${internalCounter++}`;
+  const positiveOrNone = (v: number | undefined): number => (v !== undefined && Number.isFinite(v) && v > 0 ? v : 0);
 
   for (const line of joined) {
     if (line.startsWith("*")) continue;
@@ -281,51 +411,126 @@ function parseNetlist(text: string): ParsedNetlist {
       (/^x\S*\s/i.test(line) && /(nmos|pmos|nfet|pfet)/i.test(probe[5] || "") && !/opamp/i.test(probe[4] || ""));
     if (isMosLine) {
       if (probe.length >= 7) {
+        const model = probe[5].toLowerCase();
+        const card = models.get(model);
+        const isP = isPmosModel(model, card);
         const rest = probe.slice(6).join(" ");
-        const w = rest.match(/\bw\s*=\s*([^\s]+)/i);
-        const l = rest.match(/\bl\s*=\s*([^\s]+)/i);
-        const mm = rest.match(/\b(?:m|mult)\s*=\s*(\d+)/i);
+        const p = paramMap(rest);
+        const fallback = isP ? MODEL_DEFAULTS.PMOS : MODEL_DEFAULTS.NMOS;
+        const cardVto = card?.kind === "mos" ? card.vto : undefined;
+        const cardKp = card?.kind === "mos" ? card.kp : undefined;
+        const cardLambda = card?.kind === "mos" ? card.lambda : undefined;
+        const vto = numberOrUndefined(p.VTO) ?? cardVto ?? fallback.VTO;
+        const kpRaw = numberOrUndefined(p.KP) ?? cardKp ?? fallback.KP;
+        const lambda = Math.max(0, numberOrUndefined(p.LAMBDA) ?? cardLambda ?? fallback.LAMBDA);
+        const w = numberOrUndefined(p.W);
+        const l = numberOrUndefined(p.L);
+        const multRaw = numberOrUndefined(p.M ?? p.MULT);
         elements.push({
           kind: "M",
           d: probe[1].toLowerCase(),
           g: probe[2].toLowerCase(),
           s: probe[3].toLowerCase(),
-          model: probe[5].toLowerCase(),
-          w: w ? toNum(w[1], 10e-6) : 10e-6,
-          l: l ? toNum(l[1], 1e-6) : 1e-6,
-          mult: mm ? Math.max(1, parseInt(mm[1], 10)) : 1,
+          model,
+          p: isP,
+          w: w !== undefined && w > 0 ? w : 10e-6,
+          l: l !== undefined && l > 0 ? l : 1e-6,
+          mult: multRaw !== undefined && multRaw >= 1 ? Math.round(multRaw) : 1,
+          vto,
+          kp: kpRaw > 0 ? kpRaw : fallback.KP,
+          lambda,
         });
       }
       continue;
     }
-    // Ideal op-amp: XU1 inp inn out AN_OPAMP [gain=..]
+    // Op-amp: XU1 inp inn out AN_OPAMP [A=..] [gain=..] [RO=..] [GBW=..]
     if (/^xu\S*\s/i.test(line)) {
       const toks = line.split(/\s+/);
-      const g = line.match(/gain\s*=\s*([^\s]+)/i);
       if (toks.length >= 5 && /opamp/i.test(toks[4])) {
+        const p = paramMap(toks.slice(5).join(" "));
+        const ownGain = numberOrUndefined(p.A) ?? numberOrUndefined(p.GAIN);
+        const gain = ownGain ?? opampMacroGain ?? MODEL_DEFAULTS.OPAMP.A;
+        const ro = numberOrUndefined(p.RO);
+        const gbw = numberOrUndefined(p.GBW);
         elements.push({
           kind: "OPAMP",
           inp: toks[1].toLowerCase(),
           inn: toks[2].toLowerCase(),
           out: toks[3].toLowerCase(),
-          gain: g ? toNum(g[1], 1e5) : 1e5,
+          gain: gain > 0 ? gain : MODEL_DEFAULTS.OPAMP.A,
+          ro: ro !== undefined && ro > 0 ? ro : 0,
+          gbw: gbw !== undefined && gbw > 0 ? gbw : 0,
         });
       }
       continue;
     }
     if (/^r\S*\s/i.test(line)) {
       const toks = line.split(/\s+/);
-      if (toks.length >= 4) elements.push({ kind: "R", a: toks[1].toLowerCase(), b: toks[2].toLowerCase(), value: Math.max(1e-6, toNum(toks[3], 1e3)) });
+      if (toks.length >= 4) {
+        const a = toks[1].toLowerCase();
+        const b = toks[2].toLowerCase();
+        const value = Math.max(1e-6, toNum(toks[3], 1e3));
+        const p = paramMap(toks.slice(4).join(" "));
+        const cpar = positiveOrNone(numberOrUndefined(p.CPAR ?? p.CP));
+        const lser = positiveOrNone(numberOrUndefined(p.LSER ?? p.LS));
+        if (lser > 0) {
+          const mid = freshNode();
+          elements.push({ kind: "L", a, b: mid, value: lser });
+          elements.push({ kind: "R", a: mid, b, value });
+          if (cpar > 0) elements.push({ kind: "C", a: mid, b, value: cpar });
+        } else {
+          elements.push({ kind: "R", a, b, value });
+          if (cpar > 0) elements.push({ kind: "C", a, b, value: cpar });
+        }
+      }
       continue;
     }
     if (/^c\S*\s/i.test(line)) {
       const toks = line.split(/\s+/);
-      if (toks.length >= 4) elements.push({ kind: "C", a: toks[1].toLowerCase(), b: toks[2].toLowerCase(), value: Math.max(0, toNum(toks[3], 1e-9)) });
+      if (toks.length >= 4) {
+        const a = toks[1].toLowerCase();
+        const b = toks[2].toLowerCase();
+        const value = Math.max(0, toNum(toks[3], 1e-9));
+        const p = paramMap(toks.slice(4).join(" "));
+        const rser = positiveOrNone(numberOrUndefined(p.RSER ?? p.ESR));
+        const lser = positiveOrNone(numberOrUndefined(p.LSER ?? p.ESL));
+        const rpar = positiveOrNone(numberOrUndefined(p.RPAR ?? p.RP));
+        let left = a;
+        if (lser > 0) {
+          const mid = freshNode();
+          elements.push({ kind: "L", a: left, b: mid, value: lser });
+          left = mid;
+        }
+        if (rser > 0) {
+          const mid = freshNode();
+          elements.push({ kind: "R", a: left, b: mid, value: Math.max(1e-6, rser) });
+          left = mid;
+        }
+        elements.push({ kind: "C", a: left, b, value });
+        if (rpar > 0) elements.push({ kind: "R", a: left, b, value: Math.max(1e-6, rpar) });
+      }
       continue;
     }
     if (/^l\S*\s/i.test(line)) {
       const toks = line.split(/\s+/);
-      if (toks.length >= 4) elements.push({ kind: "L", a: toks[1].toLowerCase(), b: toks[2].toLowerCase(), value: Math.max(1e-12, toNum(toks[3], 1e-6)) });
+      if (toks.length >= 4) {
+        const a = toks[1].toLowerCase();
+        const b = toks[2].toLowerCase();
+        const value = Math.max(1e-12, toNum(toks[3], 1e-6));
+        const p = paramMap(toks.slice(4).join(" "));
+        const rser = positiveOrNone(numberOrUndefined(p.RSER ?? p.DCR));
+        const cpar = positiveOrNone(numberOrUndefined(p.CPAR ?? p.CP));
+        const rpar = positiveOrNone(numberOrUndefined(p.RPAR ?? p.RP));
+        let left = a;
+        if (rser > 0) {
+          const mid = freshNode();
+          elements.push({ kind: "R", a: left, b: mid, value: Math.max(1e-6, rser) });
+          left = mid;
+        }
+        elements.push({ kind: "L", a: left, b, value });
+        if (cpar > 0) elements.push({ kind: "C", a: left, b, value: cpar });
+        if (rpar > 0) elements.push({ kind: "R", a: left, b, value: Math.max(1e-6, rpar) });
+      }
       continue;
     }
     if (/^v\S*\s/i.test(line)) {
@@ -410,7 +615,28 @@ function parseNetlist(text: string): ParsedNetlist {
     }
     if (/^d\S*\s/i.test(line)) {
       const toks = line.split(/\s+/);
-      if (toks.length >= 3) elements.push({ kind: "D", a: toks[1].toLowerCase(), k: toks[2].toLowerCase() });
+      if (toks.length >= 3) {
+        const a = toks[1].toLowerCase();
+        const k = toks[2].toLowerCase();
+        const hasModel = !!toks[3] && !toks[3].includes("=");
+        const model = hasModel ? toks[3].toLowerCase() : "";
+        const card = model ? models.get(model) : undefined;
+        const p = paramMap(toks.slice(hasModel ? 4 : 3).join(" "));
+        const dflt = MODEL_DEFAULTS.D;
+        const isRaw = numberOrUndefined(p.IS) ?? (card?.kind === "diode" ? card.is : undefined) ?? dflt.IS;
+        const nRaw = numberOrUndefined(p.N) ?? (card?.kind === "diode" ? card.n : undefined) ?? dflt.N;
+        const rsRaw = numberOrUndefined(p.RS) ?? (card?.kind === "diode" ? card.rs : undefined) ?? dflt.RS;
+        const isVal = isRaw > 0 ? isRaw : dflt.IS;
+        const nVal = nRaw > 0 ? nRaw : dflt.N;
+        if (rsRaw > 0) {
+          // Series resistance: junction anode → internal node → RS → cathode.
+          const mid = freshNode();
+          elements.push({ kind: "D", a, k: mid, is: isVal, n: nVal });
+          elements.push({ kind: "R", a: mid, b: k, value: Math.max(1e-6, rsRaw) });
+        } else {
+          elements.push({ kind: "D", a, k, is: isVal, n: nVal });
+        }
+      }
       continue;
     }
     // Bipolar junction transistor: Q1 c b e MODEL (or the exported XQ1 c b e MODEL form).
@@ -418,18 +644,28 @@ function parseNetlist(text: string): ParsedNetlist {
       const toks = line.split(/\s+/);
       if (toks.length >= 5) {
         const model = toks[4].toLowerCase();
+        const card = models.get(model);
+        const pnp = (card?.kind === "bjt" && card.polarity === "p") || /pnp/i.test(model);
+        const p = paramMap(toks.slice(5).join(" "));
+        const dflt = pnp ? MODEL_DEFAULTS.PNP : MODEL_DEFAULTS.NPN;
+        const bfRaw = numberOrUndefined(p.BF) ?? (card?.kind === "bjt" ? card.bf : undefined) ?? dflt.BF;
+        const isRaw = numberOrUndefined(p.IS) ?? (card?.kind === "bjt" ? card.is : undefined) ?? dflt.IS;
+        const brRaw = numberOrUndefined(p.BR) ?? (card?.kind === "bjt" ? card.br : undefined) ?? dflt.BR;
         elements.push({
           kind: "Q",
           c: toks[1].toLowerCase(),
           b: toks[2].toLowerCase(),
           e: toks[3].toLowerCase(),
           model,
-          pnp: /pnp/.test(model),
+          pnp,
+          bf: bfRaw > 0 ? bfRaw : dflt.BF,
+          is: isRaw > 0 ? isRaw : dflt.IS,
+          br: brRaw > 0 ? brRaw : dflt.BR,
         });
       }
       continue;
     }
-    // Unsupported constructs (other subcircuit instances, switches, model cards) are ignored.
+    // Unsupported constructs (other subcircuit instances, switches) are ignored.
   }
 
   if (tstep > tstop) tstep = tstop / 10;
@@ -477,30 +713,36 @@ function gaussSolve(A: number[][], b: number[]): number[] | null {
 
 /* ----------------------------- device constants ----------------------------- */
 
-const VTH_N = 0.45; // NMOS threshold (V)
-const VTH_P = 0.45; // |PMOS threshold| (V)
-const KP_N = 170e-6; // NMOS transconductance parameter (A/V² per square)
-const KP_P = 50e-6; // PMOS transconductance parameter (A/V² per square)
-const LAMBDA = 0.05; // channel-length modulation (1/V)
 const GMIN = 1e-9;
-const DIODE_IS = 1e-14;
 const DIODE_VT = 0.026;
 const MAX_ITER = 40;
 
-// BJT transport-model constants. They mirror the exported .model cards (BF=100
-// for AN_NPN, BF=60 for AN_PNP, IS=1e-15, default BR=1).
-const BJT_IS = 1e-15;
+// BJT transport-model thermal voltage and exponential clamp. Per-device BF /
+// IS / BR values are parsed from `.model` cards and instance overrides.
 const BJT_VT = 0.026;
-const BJT_BF_N = 100;
-const BJT_BF_P = 60;
-const BJT_BR = 1;
 const BJT_VMAX = 40; // upper clamp for the exponential argument (in Vt units)
 
-/** Ideal junction current and conductance at junction voltage `v`. */
-function bjtJunction(v: number): { i: number; g: number } {
+/** Junction current and conductance at junction voltage `v`. */
+function bjtJunction(v: number, is: number): { i: number; g: number } {
   const x = Math.max(-BJT_VMAX, Math.min(BJT_VMAX, v / BJT_VT));
   const e = Math.exp(x);
-  return { i: BJT_IS * (e - 1), g: (BJT_IS / BJT_VT) * e };
+  return { i: is * (e - 1), g: (is / BJT_VT) * e };
+}
+
+/**
+ * SPICE-style junction voltage limiting for Newton iterations. Prevents the
+ * exponential from being evaluated at a wildly overshot node voltage so diodes
+ * and BJT junctions converge even when driven from a current source.
+ */
+function pnjlim(vnew: number, vold: number, vt: number, vcrit: number): number {
+  if (vnew > vcrit && Math.abs(vnew - vold) > 2 * vt) {
+    if (vold > 0) {
+      const arg = 1 + (vnew - vold) / vt;
+      return arg > 0 ? vold + vt * Math.log(arg) : vcrit;
+    }
+    return vt * Math.log(vnew / vt);
+  }
+  return vnew;
 }
 
 /**
@@ -644,7 +886,23 @@ export function runTransient(netlist: string): SimResult {
 
   let xPrev = new Array<number>(n).fill(0);
   const lPrev = new Map<number, number>();
+  // Internal ideal-stage output voltage history for op-amps with a GBW pole.
+  const vIdealPrev = new Map<number, number>();
+  // Previous limited junction voltages for diode / BJT Newton iterations.
+  const diodeVdState = new Map<Element, number>();
+  const bjtVbeState = new Map<Element, number>();
+  const bjtVbcState = new Map<Element, number>();
   const nodeIdx = (name: string): number => nodeMap.get(name) ?? -1;
+
+  const updateOpampState = (row: number[]): void => {
+    for (const br of branches) {
+      if (br.kind !== "OPAMP") continue;
+      const io = nodeIdx(br.el.out);
+      const vout = io >= 0 ? row[io] : 0;
+      const i = row[br.bi] ?? 0;
+      vIdealPrev.set(br.bi, vout - br.el.ro * i);
+    }
+  };
 
   const times: number[] = [];
   const history: number[][] = [];
@@ -716,9 +974,9 @@ export function runTransient(netlist: string): SimResult {
             const iD = nodeIdx(el.d);
             const iG = nodeIdx(el.g);
             const iS = nodeIdx(el.s);
-            const isP = /p/.test(el.model);
+            const isP = el.p;
             const aspect = (el.w / Math.max(1e-12, el.l)) * el.mult;
-            const k = (isP ? KP_P : KP_N) * Math.max(0.01, aspect);
+            const k = el.kp * Math.max(0.01, aspect);
             // Forward current flows from terminal `ia` to terminal `ib`:
             // drain→source for NMOS, source→drain for PMOS.
             //   NMOS: vgs = vg − vb, vds = va − vb
@@ -730,7 +988,8 @@ export function runTransient(netlist: string): SimResult {
             const vg = iG >= 0 ? xIter[iG] : 0;
             const vgs = isP ? va - vg : vg - vb;
             const vds = va - vb;
-            const { id: i0, gm, gds } = mosEval(k, vgs - (isP ? VTH_P : VTH_N), vds, LAMBDA);
+            const vth = isP ? Math.abs(el.vto) : el.vto;
+            const { id: i0, gm, gds } = mosEval(k, vgs - vth, vds, el.lambda);
             // Linearise I ≈ iEq + cA·va + cB·vb + cG·vg (Newton companion model).
             const cA = (isP ? gm : 0) + gds + GMIN;
             const cB = (isP ? 0 : -gm) - gds - GMIN;
@@ -757,10 +1016,14 @@ export function runTransient(netlist: string): SimResult {
             const ik = nodeIdx(el.k);
             const va = ia >= 0 ? xIter[ia] : 0;
             const vk = ik >= 0 ? xIter[ik] : 0;
-            const vd = Math.max(-5, Math.min(0.85, va - vk));
-            const ex = Math.exp(vd / DIODE_VT);
-            const gd = Math.min(1e3, (DIODE_IS / DIODE_VT) * ex + GMIN);
-            const i0 = DIODE_IS * (ex - 1) + GMIN * vd;
+            const nVt = Math.max(1e-6, el.n * DIODE_VT);
+            const vcrit = nVt * Math.log(nVt / (Math.SQRT2 * el.is));
+            const limited = pnjlim(va - vk, diodeVdState.get(el) ?? 0, nVt, vcrit);
+            const vd = Math.max(-40 * nVt, Math.min(40 * nVt, limited));
+            diodeVdState.set(el, vd);
+            const ex = Math.exp(vd / nVt);
+            const gd = (el.is / nVt) * ex + GMIN;
+            const i0 = el.is * (ex - 1) + GMIN * vd;
             const ieq = i0 - gd * vd;
             stampG(A, ia, ik, gd);
             stampI(b, ia, ik, ieq);
@@ -777,12 +1040,17 @@ export function runTransient(netlist: string): SimResult {
             const vC0 = iC >= 0 ? xIter[iC] : 0;
             const vB0 = iB >= 0 ? xIter[iB] : 0;
             const vE0 = iE >= 0 ? xIter[iE] : 0;
-            const vbe = sgn * (vB0 - vE0);
-            const vbc = sgn * (vB0 - vC0);
-            const jf = bjtJunction(vbe);
-            const jr = bjtJunction(vbc);
-            const bf = el.pnp ? BJT_BF_P : BJT_BF_N;
-            const br = BJT_BR;
+            const vcritB = BJT_VT * Math.log(BJT_VT / (Math.SQRT2 * el.is));
+            const rawBe = pnjlim(sgn * (vB0 - vE0), bjtVbeState.get(el) ?? 0, BJT_VT, vcritB);
+            const rawBc = pnjlim(sgn * (vB0 - vC0), bjtVbcState.get(el) ?? 0, BJT_VT, vcritB);
+            const vbe = Math.max(-BJT_VMAX * BJT_VT, Math.min(BJT_VMAX * BJT_VT, rawBe));
+            const vbc = Math.max(-BJT_VMAX * BJT_VT, Math.min(BJT_VMAX * BJT_VT, rawBc));
+            bjtVbeState.set(el, vbe);
+            bjtVbcState.set(el, vbc);
+            const jf = bjtJunction(vbe, el.is);
+            const jr = bjtJunction(vbc, el.is);
+            const bf = el.bf;
+            const br = el.br;
             // Terminal currents into the device, in the effective polarity.
             const ic = jf.i - jr.i * (1 + 1 / br);
             const ib = jf.i / bf + jr.i / br;
@@ -796,7 +1064,6 @@ export function runTransient(netlist: string): SimResult {
             const ieBc = -(icBc + ibBc);
             const rows = [iC, iB, iE];
             const cols = [iC, iB, iE];
-            const vals0 = [vC0, vB0, vE0];
             // Effective terminal currents: [C, B, E].
             const cur = [ic, ib, ie];
             const dBe = [icBe, ibBe, ieBe];
@@ -809,10 +1076,11 @@ export function runTransient(netlist: string): SimResult {
               const dC = -dBc[k];
               const dE = -dBe[k];
               const d = [dC, dB, dE];
-              let iEq = (el.pnp ? -1 : 1) * cur[k];
+              // Linearise actual terminal current around the limited junction
+              // voltages (choose Vb_eval = 0, Ve_eval = −sgn·vbe, Vc_eval = −sgn·vbc).
+              const iEq = sgn * (cur[k] + dC * vbc + dE * vbe);
               for (let j = 0; j < 3; j++) {
                 if (cols[j] >= 0) A[r][cols[j]] += d[j];
-                iEq -= d[j] * vals0[j];
               }
               b[r] -= iEq;
             }
@@ -885,12 +1153,23 @@ export function runTransient(netlist: string): SimResult {
           const ip = nodeIdx(br.el.inp);
           const im = nodeIdx(br.el.inn);
           const io = nodeIdx(br.el.out);
+          const gain = br.el.gain;
+          const ro = br.el.ro;
+          const hasPole = !initHold && br.el.gbw > 0;
+          const beta = hasPole ? gain / (2 * Math.PI * br.el.gbw * h) : 0;
+          const coeff = 1 + beta;
+          // Dominant-pole backward-Euler update with τ = A / (2π·GBW):
+          //   (1+β)(Vout − RO·i) − A·Vdiff = β·Videal_prev,  β = τ/h.
+          // With no pole (or at t = 0) β = 0 gives the DC relation
+          //   Vout − RO·i − A·Vdiff = 0.
           if (io >= 0) {
             A[io][br.bi] += 1;
-            A[br.bi][io] += 1;
+            A[br.bi][io] += coeff;
           }
-          if (ip >= 0) A[br.bi][ip] -= br.el.gain;
-          if (im >= 0) A[br.bi][im] += br.el.gain;
+          if (ro > 0) A[br.bi][br.bi] -= coeff * ro;
+          if (ip >= 0) A[br.bi][ip] -= gain;
+          if (im >= 0) A[br.bi][im] += gain;
+          if (hasPole) b[br.bi] += beta * (vIdealPrev.get(br.bi) ?? 0);
         }
       }
 
@@ -916,20 +1195,24 @@ export function runTransient(netlist: string): SimResult {
   };
 
   // t = 0: dynamic elements hold their initial state; sources take their value at t = 0.
-  record(0, solveAt(0, true));
+  const x0 = solveAt(0, true);
+  record(0, x0);
+  updateOpampState(x0);
   for (let step = 1; step <= totalSteps; step++) {
     const t = step * h;
     xPrev = solveAt(t, false);
     for (const br of branches) {
       if (br.kind === "L") lPrev.set(br.bi, xPrev[br.bi]);
     }
+    updateOpampState(xPrev);
     record(t, xPrev);
   }
 
   const allNames: string[] = [];
   for (const name of nodeMap.keys()) allNames.push(name);
-  const named = allNames.filter((nm) => !/^n\d+$/.test(nm) && nm !== "vdd" && nm !== "vss");
-  const auto = allNames.filter((nm) => !named.includes(nm) && nm !== "vdd" && nm !== "vss");
+  const isInternal = (nm: string): boolean => nm.startsWith("__");
+  const named = allNames.filter((nm) => !isInternal(nm) && !/^n\d+$/.test(nm) && nm !== "vdd" && nm !== "vss");
+  const auto = allNames.filter((nm) => !isInternal(nm) && !named.includes(nm) && nm !== "vdd" && nm !== "vss");
   let wanted: string[];
   if (printNodes === "all") {
     wanted = [...named, ...auto].slice(0, 7);

@@ -79,6 +79,51 @@ describe("applyDeckValues", () => {
     expect(result.schematic).toBe(rc.schematic);
   });
 
+  it("reads model and parasitic parameters from edited deck lines", () => {
+    const sch = example("common-source").schematic;
+    const base = generateNetlist(sch, { name: "cs", format: "spice", process: "generic" });
+    const deck = base
+      .replace(/\bW=20u\b/, "W=40u VTO=0.3 KP=100u")
+      .replace(/^RD (\S+) (\S+) \S+$/m, "RD $1 $2 1k LSER=2n CPAR=1p");
+    const result = applyDeckValues(sch, deck);
+    const byName = new Map(result.schematic.components.map((c) => [c.name, c.value]));
+    expect(byName.get("M1")).toBe("W=40u L=1u VTO=0.3 KP=100u");
+    expect(byName.get("RD")).toBe("1k CPAR=1p LSER=2n");
+    expect(result.unmatched).toEqual([]);
+  });
+
+  it("round-trips parameter-bearing components without rewriting them", () => {
+    const s = {
+      components: [
+        { id: "p", type: "PORT" as const, name: "IN", x: 0, y: 0, rotation: 0, value: "" },
+        { id: "r", type: "R" as const, name: "R1", x: 0, y: 0, rotation: 0, value: "10k CPAR=1p LSER=2n" },
+        { id: "c", type: "C" as const, name: "C1", x: 0, y: 0, rotation: 0, value: "1u RSER=1 LSER=2n RPAR=100k" },
+        { id: "l", type: "L" as const, name: "L1", x: 0, y: 0, rotation: 0, value: "1m RSER=2 CPAR=1p RPAR=10k" },
+        { id: "d", type: "D" as const, name: "D1", x: 0, y: 0, rotation: 0, value: "IS=1e-9 N=2 RS=10" },
+        { id: "q", type: "NPN" as const, name: "Q1", x: 0, y: 0, rotation: 0, value: "BF=200 IS=1e-14 BR=2" },
+        { id: "m", type: "NMOS" as const, name: "M1", x: 0, y: 0, rotation: 0, value: "W=20u L=2u M=2 VTO=0.3 KP=100u" },
+        { id: "u", type: "OPAMP" as const, name: "U1", x: 0, y: 0, rotation: 0, value: "A=2e5 RO=50 GBW=1meg" },
+      ],
+      wires: [],
+      texts: [],
+    };
+    const deck = generateNetlist(s, { name: "rt", format: "spice", process: "generic" });
+    const result = applyDeckValues(s, deck);
+    expect(result.applied).toEqual([]);
+    expect(result.unmatched).toEqual([]);
+
+    const edited = deck
+      .replace(/^D1 (\S+) (\S+) AN_D .*$/m, "D1 $1 $2 AN_D IS=1e-10 N=1.5 RS=5")
+      .replace(/^XQ1 (\S+) (\S+) (\S+) AN_NPN .*$/m, "XQ1 $1 $2 $3 AN_NPN BF=300")
+      .replace(/^XU1 (\S+) (\S+) (\S+) AN_OPAMP .*$/m, "XU1 $1 $2 $3 AN_OPAMP A=1e5 RO=75 GBW=500k");
+    const changed = applyDeckValues(s, edited);
+    const byName = new Map(changed.schematic.components.map((c) => [c.name, c.value]));
+    expect(byName.get("D1")).toBe("IS=1e-10 N=1.5 RS=5");
+    expect(byName.get("Q1")).toBe("BF=300");
+    expect(byName.get("U1")).toBe("A=1e5 RO=75 GBW=500k");
+    expect(changed.unmatched).toEqual([]);
+  });
+
   it("accepts subcircuit-format decks and ignores comments and directives", () => {
     const rc = example("rc-lowpass");
     const deck = generateNetlist(rc.schematic, { name: rc.id, format: "subckt", process: "generic" });

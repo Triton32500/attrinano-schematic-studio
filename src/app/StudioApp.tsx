@@ -47,6 +47,8 @@ import { LearnView } from "../ui/LearnView";
 import { GuideView } from "../ui/GuideView";
 import { DesignControlsView } from "../ui/DesignControlsView";
 import { BugReportDialog, ConfirmCloseDialog, ProfileDialog, PublishDialog, ShortcutsDialog } from "../ui/Modals";
+import { AttributeEditorDialog } from "../ui/AttributeEditor";
+import { hasAttributeFields } from "../model/params";
 import { SchematicCanvas } from "../canvas/SchematicCanvas";
 import { copyText } from "../ui/clipboard";
 import { Icon } from "../ui/icons";
@@ -141,6 +143,13 @@ export const StudioApp: React.FC = () => {
   useEffect(() => {
     if (schematic && selection && !selectionExists(schematic, selection)) setSelection(null);
   }, [schematic, selection]);
+
+  // Close the attribute dialog when its component disappears or the document changes.
+  useEffect(() => {
+    if (modal?.kind !== "attributes") return;
+    const comp = schematic?.components.find((c) => c.id === modal.id);
+    if (!comp || !hasAttributeFields(comp.type)) setModal(null);
+  }, [modal, schematic]);
 
   const refreshProjects = async () => {
     try {
@@ -443,6 +452,36 @@ export const StudioApp: React.FC = () => {
     else notify("Clipboard access was blocked — use Export netlist instead.", "warn");
   };
 
+  /* ----------------------------- part attributes ----------------------------- */
+
+  const handleAttributePatch = (id: string, patch: { name?: string; value?: string }) => {
+    if (!active) return;
+    const { doc } = active;
+    let changed = false;
+    const components = doc.schematic.components.map((c) => {
+      if (c.id !== id) return c;
+      const next = {
+        ...c,
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.value !== undefined ? { value: patch.value } : {}),
+      };
+      if (next.name === c.name && next.value === c.value) return c;
+      changed = true;
+      return next;
+    });
+    if (!changed) return;
+    dispatch({ type: "commit", schematic: { ...doc.schematic, components } });
+  };
+
+  const openAttributes = (id: string) => {
+    if (!active) return;
+    const comp = active.doc.schematic.components.find((c) => c.id === id);
+    if (!comp || !hasAttributeFields(comp.type)) return;
+    setTool({ kind: "select" });
+    setSelection({ kind: "component", id });
+    setModal({ kind: "attributes", id });
+  };
+
   /* ------------------------------ netlist editing ------------------------------ */
 
   const handleDeckChange = (text: string | null) => {
@@ -672,6 +711,10 @@ export const StudioApp: React.FC = () => {
   const tabs = state.docs.map((d) => ({ id: d.doc.id, name: d.doc.name, dirty: isDirty(d) }));
   const closingModal = modal?.kind === "close";
   const closingDoc = closingModal ? state.docs.find((d) => d.doc.id === modal.id) ?? null : null;
+  const attrComp =
+    modal?.kind === "attributes" && active
+      ? active.doc.schematic.components.find((c) => c.id === modal.id) ?? null
+      : null;
 
   const tabStrip = (
     <TabStrip tabs={tabs} activeId={state.activeId} onActivate={handleActivate} onClose={handleCloseRequest} onNew={handleNew} />
@@ -748,6 +791,7 @@ export const StudioApp: React.FC = () => {
                 setRightOpen(true);
                 setRightTab("inspect");
               }}
+              onAttributes={openAttributes}
             />
           </main>
           {rightOpen && (
@@ -768,6 +812,7 @@ export const StudioApp: React.FC = () => {
                 setTool({ kind: "select" });
                 setSelection({ kind: "component", id });
               }}
+              onOpenAttributes={openAttributes}
               onDeleteSelection={handleDelete}
               onRotateSelection={handleRotate}
               onCopyNetlist={() => void handleCopyNetlist()}
@@ -877,7 +922,7 @@ export const StudioApp: React.FC = () => {
         }
         hint={
           view === "editor" && active
-            ? "Double-click a part to edit · right-click for rotate/delete · W wire · Ctrl+Enter Run"
+            ? "Double-click a part to edit · right-click for attributes and more · W wire · Ctrl+Enter Run"
             : null
         }
       />
@@ -898,6 +943,14 @@ export const StudioApp: React.FC = () => {
       )}
       {modal?.kind === "shortcuts" && <ShortcutsDialog onClose={() => setModal(null)} />}
       {modal?.kind === "bug" && <BugReportDialog diagnostics={buildDiagnostics()} onClose={() => setModal(null)} />}
+      {modal?.kind === "attributes" && attrComp && hasAttributeFields(attrComp.type) && (
+        <AttributeEditorDialog
+          comp={attrComp}
+          onChange={(value) => handleAttributePatch(attrComp.id, { value })}
+          onRename={(name) => handleAttributePatch(attrComp.id, { name })}
+          onClose={() => setModal(null)}
+        />
+      )}
 
       <input
         ref={fileInputRef}

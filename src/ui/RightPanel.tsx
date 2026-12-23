@@ -10,6 +10,8 @@ import type { SimResult } from "../worker/spiceClient";
 import { WaveformPlotter, formatWaveformValue } from "../waveform/WaveformPlotter";
 import { useTheme } from "../theme/ThemeContext";
 import { getGuide } from "../data/guides";
+import { hasAttributeFields } from "../model/params";
+import { AttributeFields } from "./AttributeEditor";
 import { Icon } from "./icons";
 
 export type RightTab = "netlist" | "inspect" | "study" | "simulate";
@@ -41,6 +43,8 @@ export interface RightPanelProps {
   onCommit: (next: Schematic) => void;
   onSetMeta: (patch: Partial<Pick<CircuitDocument, "name" | "process" | "format" | "description">>) => void;
   onSelectComponent: (id: string) => void;
+  /** Open the full device-model & attribute dialog for a component. */
+  onOpenAttributes?: (id: string) => void;
   onDeleteSelection: () => void;
   onRotateSelection: () => void;
   onCopyNetlist: () => void;
@@ -562,26 +566,57 @@ export const RightPanel: React.FC<RightPanelProps> = (p) => {
             </button>
           </div>
 
-          <div className="field-row">
-            <DraftField
-              key={`${selComp.id}:name`}
-              id="comp-name"
-              label={selComp.type === "PORT" || selComp.type === "PIN" ? "Name (net name)" : "Reference designator"}
-              value={selComp.name}
-              onCommit={(v) => setName(v.trim())}
-              mono
-              hint={selComp.type === "PORT" ? "Ports name their net in the exported netlist." : undefined}
-            />
-            <DraftField
-              key={`${selComp.id}:value`}
-              id="comp-value"
-              label={selComp.type === "NMOS" || selComp.type === "PMOS" ? "Sizing (W / L)" : "Value"}
-              value={selComp.value}
-              onCommit={(v) => setValue(v.trim())}
-              mono
-              placeholder={def.defaultValue || "—"}
-            />
-          </div>
+          {hasAttributeFields(selComp.type) ? (
+            <>
+              <DraftField
+                key={`${selComp.id}:name`}
+                id="comp-name"
+                label={selComp.type === "PORT" || selComp.type === "PIN" ? "Name (net name)" : "Reference designator"}
+                value={selComp.name}
+                onCommit={(v) => setName(v.trim())}
+                mono
+              />
+              <div className="inspector-block">
+                <div className="inspector-block-title">Attributes</div>
+                <AttributeFields
+                  comp={{ id: selComp.id, type: selComp.type, value: selComp.value }}
+                  onChange={setValue}
+                  idPrefix="insp"
+                />
+              </div>
+              {p.onOpenAttributes && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm inspector-attr-btn"
+                  onClick={() => p.onOpenAttributes?.(selComp.id)}
+                  title="Open the full attribute and device-model editor dialog"
+                >
+                  <Icon name="chip" size={13} /> Open full attribute editor…
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="field-row">
+              <DraftField
+                key={`${selComp.id}:name`}
+                id="comp-name"
+                label={selComp.type === "PORT" || selComp.type === "PIN" ? "Name (net name)" : "Reference designator"}
+                value={selComp.name}
+                onCommit={(v) => setName(v.trim())}
+                mono
+                hint={selComp.type === "PORT" ? "Ports name their net in the exported netlist." : undefined}
+              />
+              <DraftField
+                key={`${selComp.id}:value`}
+                id="comp-value"
+                label="Value"
+                value={selComp.value}
+                onCommit={(v) => setValue(v.trim())}
+                mono
+                placeholder={def.defaultValue || "—"}
+              />
+            </div>
+          )}
           {def.hint && <p className="panel-note"><Icon name="info" size={12} /><span>{def.hint}</span></p>}
 
           <div className="inspector-block">

@@ -11,8 +11,9 @@ The Studio opens straight on the schematic with a worked amplifier loaded, so th
 - **Schematic-first shell** — boot view is the editor with the library and side panel closed; the top bar keeps only the five theme swatches and a primary **Run** button. Supporting actions live in the File / Edit / Circuit / View menus. Navigation is **Schematic**, **Examples**, **Guides**, **Blocks**.
 - **Place and size in one motion** — ten quick parts (`R C L D V I NMOS PMOS GND Port`) sit on the toolbar; **More parts** opens the full library. Placing a part opens a compact value card in place with the value selected, so you type and press Enter. Double-click any part or note (or press Enter on a selection) to edit it again; right-click for Edit value / Rename, Rotate, Inspect, Delete. The Text tool edits a note in place.
 - **Panels when needed** — **Run** opens the side panel on Simulate with waveforms; Check with findings opens Netlist; Inspect opens Inspect; clicking **Panel** or the brand/Examples/Guides/Blocks nav is always available. The full value table and editable deck remain in the Netlist tab.
+- **LTspice-style device models** — right-click a part and choose **Attributes…** (or use the quick card / Inspector) to edit every parameter as its own field: MOS `W L M VTO KP LAMBDA`, diode `IS N RS`, BJT `BF IS BR`, op-amp `A RO GBW`, resistor/capacitor/inductor parasitics (`CPAR LSER RSER RPAR`), and every `SIN`/`PULSE` source argument. Empty fields fall back to the built-in model defaults shown as placeholders, and the transient engine actually honours the values.
 
-See `docs/adr/0007-simple-schematic-first-shell.md`.
+See `docs/adr/0007-simple-schematic-first-shell.md` and `docs/adr/0008-device-model-and-parameter-editing.md`.
 
 ## Capabilities
 
@@ -20,8 +21,9 @@ See `docs/adr/0007-simple-schematic-first-shell.md`.
 - **Editor shell** — menu bar (File / Edit / Circuit / View), tool ribbon with quick parts, document tabs, collapsible library, collapsible Netlist / Inspect / Study / Simulate side panel, waveform plotter, and status bar.
 - **Schematic canvas** — 20 px dot grid with 10 px snap, orthogonal wire routing, drag, rotate, delete, pan/zoom, text notes, live placement preview, an on-canvas quick value editor, and a right-click component menu.
 - **Component library** — NMOS/PMOS MOSFETs, NPN/PNP BJTs, diodes, R/C/L passives, DC and waveform sources, supplies, ground, ports, terminals, no-connects, probes, and an ideal op-amp.
-- **Netlist synthesis and editing** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models. The Netlist tab adds a filterable **component value table** for every part on the sheet and an **editable deck** with the generated netlist as its base. "Apply values to schematic" parses edited element values (R, C, L, sources and waveforms, MOS `W`/`L`/`M`, op-amp gain) back onto the schematic via `src/netlist/deckEdit.ts`; unmatched deck lines are reported and kept in the edited deck. An edited flat SPICE deck is copied, exported, and simulated directly with the testbench `.tran` settings.
-- **Transient simulation** — in-browser modified-nodal-analysis engine in a Web Worker and a multi-trace waveform panel.
+- **Device model & parameter editing** — a full attribute editor for every model-bearing part (inline in the Inspector and as a wide dialog from the canvas menu or quick card), backed by `src/model/params.ts`: MOS sizing and `VTO`/`KP`/`LAMBDA`, diode `IS`/`N`/`RS`, BJT `BF`/`IS`/`BR`, op-amp `A`/`RO`/`GBW`, passive parasitics (`CPAR`, `LSER`, `RSER`, `RPAR`), and separate fields for `SIN`/`PULSE` waveform arguments. Values are stored in the component's value text, so they survive save/load, undo/redo, export, deck write-back, and simulation.
+- **Netlist synthesis and editing** — grid union-find net extraction, then SPICE (flat), SPICE subcircuit, or Spectre export for SKY130, IHP SG13G2, or generic AttriNano reference models. Non-default device-model and parasitic parameters are appended to element lines; default-only lines are unchanged. The Netlist tab adds a filterable **component value table** for every part on the sheet and an **editable deck** with the generated netlist as its base. "Apply values to schematic" parses edited element values (R, C, L with parasitics, sources and waveforms, MOS `W`/`L`/`M` and model overrides, diode and BJT parameters, op-amp `A`/`RO`/`GBW`) back onto the schematic via `src/netlist/deckEdit.ts`; unmatched deck lines are reported and kept in the edited deck. An edited flat SPICE deck is copied, exported, and simulated directly with the testbench `.tran` settings.
+- **Transient simulation** — in-browser modified-nodal-analysis engine in a Web Worker and a multi-trace waveform panel, honoring the edited device and parasitic parameters.
 - **Circuit guides** — a long-form reading page for every built-in example: how to read the schematic, a part-by-part role table, step-by-step operation, key equations, real applications, speed/transition/accuracy limits, a design checklist, common mistakes, FAQ, and related topics. The **I2C Open-Drain Bus Driver** guide covers wired-AND sharing, arbitration, pull-up selection, bus-capacitance limits, and rise/fall-time budgets across speed modes.
 - **Blocks (Design Controls)** — reusable controlled blocks, requirements, verification evidence, risk items with RPN, change history, a computed traceability matrix, local status overrides, standalone block simulation, and CSV / Markdown exports.
 - **Guides (circuit index)** — an AttriNano study catalog covering amplifiers, references, regulators, data converters, memory, and devices, cross-linked to built-in examples and guides.
@@ -34,17 +36,17 @@ See `docs/adr/0007-simple-schematic-first-shell.md`.
 
 | Element | Support |
 | --- | --- |
-| Resistors, capacitors, inductors | Linear R/L; capacitors and inductors with backward-Euler companions |
+| Resistors, capacitors, inductors | Linear R/L/C with backward-Euler companions; optional parasitics `CPAR`/`LSER` (R), `RSER`/`LSER`/`RPAR` (C), `RSER`/`CPAR`/`RPAR` (L) expanded around hidden `__` nodes |
 | Independent sources (V, I) | `DC`, `SIN(Voff Vamp Freq [Td [Theta [Phi]]])`, `PULSE` (Studio shorthand `PULSE(low high frequency)` and full SPICE `PULSE(V1 V2 [Td [Tr [Tf [Pw [Per]]]]])`), `PWL`, `EXP` |
 | Controlled sources | `E` (VCVS), `G` (VCCS), `F` (CCCS), `H` (CCVS) |
-| Op-amp | `X… inp inn out AN_OPAMP [gain=…]` solved natively; the exported `.subckt AN_OPAMP … .ends` macro body is ignored so its internal node names cannot collide with circuit nodes |
-| MOSFETs | Square-law NMOS/PMOS with triode and saturation regions, channel-length modulation, and `W`/`L`/`M` sizing; fixed-point linearised per time step |
-| Diodes | PN junction exponential, Newton-linearised per iteration |
-| BJTs | NPN/PNP Ebers-Moll transport model (IS = 1e-15, BF = 100 NPN / 60 PNP, BR = 1), Newton-linearised per time step |
+| Op-amp | `X… inp inn out AN_OPAMP [A=…] [RO=…] [GBW=…]` solved natively; defaults `A=1e5`, ideal output `RO=0`, no pole `GBW=0`; `GBW>0` adds a dominant pole `f_p = GBW / A` (backward-Euler). The exported `.subckt AN_OPAMP … .ends` macro body is ignored so its internal node names cannot collide with circuit nodes |
+| MOSFETs | Square-law NMOS/PMOS with triode and saturation regions, `W`/`L`/`M` sizing, and `VTO`/`KP`/`LAMBDA` from built-in defaults (0.45 V / 170 µA/V² / 0.05 1/V NMOS; −0.45 V / 50 µA/V² / 0.06 1/V PMOS), `.model` card, or instance overrides; fixed-point linearised per time step |
+| Diodes | PN junction exponential with `IS`, `N`, `RS` (series resistance expanded as an internal node); Newton-linearised with junction voltage limiting |
+| BJTs | NPN/PNP Ebers-Moll transport model honoring `BF`, `IS`, `BR` (defaults: IS = 1e-15, BF = 100 NPN / 60 PNP, BR = 1); Newton-linearised with junction voltage limiting |
 
 Solves a dense system with Gaussian elimination and partial pivoting. `.tran` reads step and stop time; `.print tran v(node)…` selects up to eight traces and `v(*)` selects up to seven named nodes. Empty netlists, missing ground, singular matrices, and current-controlled sources with an unknown controlling source fail with clear messages.
 
-**Scope:** the engine is a compact teaching and design-review simulator. MOS/BJT results are indicative, not silicon-accurate (no Early effect, parasitic capacitances, or base resistance), and exported foundry model cards are not interpreted. AC/DC sweep, noise, and harmonic-balance analyses are out of scope. See `docs/adr/0003-compact-transient-engine.md`.
+**Scope:** the engine is a compact teaching and design-review simulator. MOS/BJT results are indicative, not silicon-accurate (no transistor parasitic capacitances, base resistance, or Early effect), and foundry model cards outside the listed Level-1 / Ebers-Moll parameters are not interpreted. AC/DC sweep, noise, and harmonic-balance analyses are out of scope. See `docs/adr/0003-compact-transient-engine.md` and `docs/adr/0008-device-model-and-parameter-editing.md`.
 
 ## Design controls and traceability
 
@@ -85,7 +87,7 @@ Output goes to `dist/`. The build emits `404.html` and `.nojekyll` for static ho
 
 | Path | Responsibility |
 | --- | --- |
-| `src/model/` | Domain types, component catalog, geometry helpers, shared value-editing contract |
+| `src/model/` | Domain types, component catalog, geometry helpers, shared value-editing contract, device-model parameter schemas and field editing (`params.ts`) |
 | `src/render/` | Canvas glyph drawing |
 | `src/canvas/` | Controlled interactive schematic canvas |
 | `src/netlist/` | Topological net extraction, circuit check, SPICE/Spectre export |

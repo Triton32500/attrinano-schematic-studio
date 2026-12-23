@@ -8,6 +8,7 @@ export type ModalState =
   | { kind: "close"; id: string }
   | { kind: "shortcuts" }
   | { kind: "bug" }
+  | { kind: "attributes"; id: string }
   | null;
 
 const TIME_MULT: Record<string, number> = {

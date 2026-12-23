@@ -18,6 +18,7 @@ import { drawSchematic, fitViewToBounds, getSchematicBounds } from "../render/dr
 import { deleteSelection, moveSelection, rotateSelection, updateComponent, updateText } from "../editor/editing";
 import { Icon, type IconName } from "../ui/icons";
 import { placePopover } from "../ui/popover";
+import { hasAttributeFields } from "../model/params";
 
 /**
  * Interactive schematic canvas.
@@ -44,6 +45,8 @@ export interface SchematicCanvasProps {
   onMessage?: (message: string) => void;
   /** Open the side panel on its Inspect tab for the selected item. */
   onInspect?: () => void;
+  /** Open the full device-model and attribute dialog for a component. */
+  onAttributes?: (id: string) => void;
 }
 
 /**
@@ -172,11 +175,13 @@ interface ComponentQuickEditProps {
   onRotate: () => void;
   onDelete: () => void;
   onInspect: () => void;
+  /** Present when the part exposes structured model/parameter fields. */
+  onAttributes?: () => void;
   onCancel: () => void;
 }
 
-/** One compact card: reference, value, Apply (Enter), rotate, delete, inspect. */
-const ComponentQuickEdit: React.FC<ComponentQuickEditProps> = ({ comp, onApply, onRotate, onDelete, onInspect, onCancel }) => {
+/** One compact card: reference, value, Apply (Enter), attributes, rotate, delete, inspect. */
+const ComponentQuickEdit: React.FC<ComponentQuickEditProps> = ({ comp, onApply, onRotate, onDelete, onInspect, onAttributes, onCancel }) => {
   const def = COMPONENT_DEFS[comp.type];
   const editable = hasEditableValue(comp.type);
   const showsName = !!def.refPrefix || comp.name.length > 0;
@@ -273,6 +278,16 @@ const ComponentQuickEdit: React.FC<ComponentQuickEditProps> = ({ comp, onApply, 
         <button type="button" className="btn btn-ghost btn-sm" onClick={onInspect}>
           Inspect
         </button>
+        {onAttributes && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onAttributes}
+            title="Open the full device-model and parameter editor"
+          >
+            Attributes…
+          </button>
+        )}
         <span className="quick-edit-spacer" />
         <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onRotate} title="Rotate (R)" aria-label="Rotate component">
           <Icon name="rotate" size={13} />
@@ -397,6 +412,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onCancelLive,
   onMessage,
   onInspect,
+  onAttributes,
 }) => {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -959,6 +975,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     onInspect?.();
   };
 
+  const openAttributes = (id: string) => {
+    onSelectionChange({ kind: "component", id });
+    closeFloating();
+    onAttributes?.(id);
+  };
+
   /* -------------------------------- drawing -------------------------------- */
 
   const ghost: ComponentInstance | null =
@@ -1019,7 +1041,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   } else if (tool.kind === "text") {
     hint = "Click the canvas to add a note · Esc returns to Select";
   } else if (selection) {
-    hint = "Double-click a part or note to edit · right-click for rotate, delete, inspect";
+    hint = "Double-click a part or note to edit · right-click for attributes, rotate, delete, inspect";
   }
 
   /* ---------------------- floating editor & context menu ---------------------- */
@@ -1028,9 +1050,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const quickComp = quickEdit?.kind === "component" ? schematic.components.find((c) => c.id === quickEdit.id) ?? null : null;
   const quickNote = quickEdit?.kind === "text" ? schematic.texts.find((t) => t.id === quickEdit.id) ?? null : null;
   const draftNote = quickEdit?.kind === "new-text" ? quickEdit : null;
+  const quickCompAttrs = !!quickComp && hasAttributeFields(quickComp.type) && !!onAttributes;
   let quickPos: Point | null = null;
   if (quickComp) {
-    quickPos = placePopover(toScreen(quickComp.x, quickComp.y), { w: size.w, h: size.h }, { w: 286, h: 232 }, "below");
+    quickPos = placePopover(toScreen(quickComp.x, quickComp.y), { w: size.w, h: size.h }, { w: quickCompAttrs ? 342 : 286, h: 232 }, "below");
   } else if (quickNote) {
     quickPos = placePopover(toScreen(quickNote.x, quickNote.y), { w: size.w, h: size.h }, { w: 286, h: 146 }, "below");
   } else if (draftNote) {
@@ -1047,6 +1070,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           label: hasEditableValue(comp.type) ? "Edit value…" : "Rename…",
           action: () => openQuickEdit({ kind: "component", id: t.id }),
         });
+      }
+      if (comp && hasAttributeFields(comp.type) && onAttributes) {
+        menuItems.push({ label: "Attributes…", icon: "chip", action: () => openAttributes(t.id) });
       }
       menuItems.push({ label: "Rotate", icon: "rotate", action: () => rotateItem(t.id) });
       menuItems.push({ label: "Inspect", icon: "panelRight", action: () => inspectItem({ kind: "component", id: t.id }) });
@@ -1130,6 +1156,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               onRotate={() => rotateItem(quickComp.id)}
               onDelete={() => deleteItem({ kind: "component", id: quickComp.id })}
               onInspect={() => inspectItem({ kind: "component", id: quickComp.id })}
+              onAttributes={quickCompAttrs ? () => openAttributes(quickComp.id) : undefined}
               onCancel={closeFloating}
             />
           ) : quickNote && quickEdit?.kind === "text" ? (

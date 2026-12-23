@@ -406,6 +406,9 @@ export const VALUE_TYPES: ReadonlySet<CompType> = new Set<CompType>([
   "R",
   "C",
   "L",
+  "D",
+  "NPN",
+  "PNP",
   "V",
   "I",
   "VSIN",
@@ -426,5 +429,9 @@ export function hasEditableValue(type: CompType): boolean {
 export function valuePlaceholder(type: CompType): string {
   if (type === "NMOS" || type === "PMOS") return "W=10u L=1u";
   if (type === "OPAMP") return "A=1e5";
+  if (type === "D") return "IS=1e-14 N=1.05";
+  if (type === "NPN") return "BF=100 IS=1e-15";
+  if (type === "PNP") return "BF=60 IS=1e-15";
+  if (type === "R" || type === "C" || type === "L") return `${COMPONENT_DEFS[type].defaultValue}`;
   return COMPONENT_DEFS[type].defaultValue || "—";
 }

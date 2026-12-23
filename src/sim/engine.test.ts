@@ -355,6 +355,361 @@ E1 out 0 inp inn 1e5
   });
 });
 
+describe("runTransient — device model and parameter overrides", () => {
+  const final = (netlist: string, node: string, time = 1e-3) => valueAt(trace(netlist, `v(${node})`), time);
+
+  it("honours MOS threshold, transconductance, channel modulation and sizing overrides", () => {
+    const stage = (extra: string) => final(
+      `VDD vdd 0 DC 5
+VIN in 0 DC 1
+RD vdd out 1k
+XM1 out in 0 0 AN_NMOS W=10u L=1u ${extra}
+.tran 1m 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    const base = stage("");
+    expect(base).toBeGreaterThan(4.5);
+    expect(base).toBeLessThan(4.9);
+    // Higher threshold reduces the overdrive current; a value above VGS turns the device off.
+    const highVto = stage("VTO=1.2");
+    expect(highVto).toBeGreaterThan(base + 0.15);
+    expect(highVto).toBeCloseTo(5, 2);
+    const lowVto = stage("VTO=0.2");
+    expect(lowVto).toBeLessThan(base - 0.2);
+    // Higher KP increases the drain current, pulling the drain lower.
+    const highKp = stage("KP=1.5m");
+    expect(highKp).toBeLessThan(base - 0.8);
+    // Doubling W or M doubles the aspect ratio just like doubling KP.
+    expect(stage("W=20u")).toBeLessThan(base - 0.3);
+    expect(stage("M=2")).toBeLessThan(base - 0.3);
+
+    // LAMBDA raises the saturation current as VDS grows.
+    const lam = (l: string) => final(
+      `VDD vdd 0 DC 5
+VIN in 0 DC 1.2
+RD vdd out 10k
+XM1 out in 0 0 AN_NMOS W=10u L=10u LAMBDA=${l}
+.tran 1m 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    expect(lam("0.5")).toBeLessThan(lam("0.05") - 0.4);
+  });
+
+  it("recognises NMOS/PMOS model names without matching nfet devices as PMOS", () => {
+    const stage = (model: string, extra = "") => final(
+      `VDD vdd 0 DC 5
+VIN in 0 DC 1
+RD vdd out 1k
+XM1 out in 0 0 ${model} W=10u L=1u ${extra}
+.tran 1m 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    const an = stage("AN_NMOS");
+    expect(stage("sky130_fd_pr__nfet_01v8")).toBeCloseTo(an, 3);
+    expect(stage("sky130_fd_pr__pfet_01v8")).toBeCloseTo(stage("AN_PMOS"), 3);
+
+    const p = (model: string) => final(
+      `VDD vdd 0 DC 5
+VIN in 0 DC 4
+RD out 0 1k
+XM1 out in vdd vdd ${model} W=10u L=1u
+.tran 1m 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    expect(p("sky130_fd_pr__pfet_01v8")).toBeCloseTo(p("AN_PMOS"), 3);
+  });
+
+  it("honours diode IS, N, RS and .model card overrides", () => {
+    const diode = (extra: string, card = "") => final(
+      `V1 in 0 DC 5
+R1 in d 1k
+D1 d 0 AN_D ${extra}
+${card}
+.tran 1m 1m
+.print tran v(d)
+.end`,
+      "d"
+    );
+    const base = diode("");
+    expect(base).toBeGreaterThan(0.5);
+    expect(base).toBeLessThan(0.9);
+    // Larger IS lowers the forward drop; larger N raises it; series R adds ohmic drop.
+    expect(diode("IS=1e-9")).toBeLessThan(base - 0.15);
+    expect(diode("N=2")).toBeGreaterThan(base + 0.3);
+    expect(diode("RS=1k")).toBeGreaterThan(base + 1.5);
+
+    const cardOverride = diode("", ".model AN_D D (IS=1e-9 N=1.0)");
+    expect(cardOverride).toBeLessThan(base - 0.15);
+    // Instance parameters take precedence over the .model card.
+    const instanceOverride = diode("IS=1e-9 N=1.0", ".model AN_D D (IS=1e-13 N=2)");
+    expect(instanceOverride).toBeLessThan(cardOverride + 0.05);
+  });
+
+  it("honours BJT forward beta, saturation current and reverse beta", () => {
+    const commonEmitter = (extra: string) => final(
+      `VCC vcc 0 DC 5
+VIN in 0 DC 2
+RB in b 100k
+RC vcc c 1k
+Q1 c b 0 AN_NPN ${extra}
+.tran 1m 1m
+.print tran v(c)
+.end`,
+      "c"
+    );
+    const base = commonEmitter("");
+    expect(base).toBeGreaterThan(3.2);
+    expect(base).toBeLessThan(4.2);
+    expect(commonEmitter("BF=200")).toBeLessThan(base - 0.5);
+    expect(commonEmitter("BF=20")).toBeGreaterThan(base + 0.5);
+
+    // Current-driven base: VBE is set by the junction saturation current.
+    const junction = (extra: string) => {
+      const netlist = `VCC vcc 0 DC 5
+IB 0 b DC 10u
+RC vcc c 1k
+Q1 c b 0 AN_NPN ${extra}
+.tran 1m 1m
+.print tran v(b) v(c)
+.end`;
+      return { vb: final(netlist, "b"), vc: final(netlist, "c") };
+    };
+    const lo = junction("");
+    const hi = junction("IS=1e-13");
+    expect(lo.vc).toBeGreaterThan(3.5);
+    expect(lo.vc).toBeLessThan(4.5);
+    expect(hi.vb).toBeLessThan(lo.vb - 0.08);
+
+    // Reverse-active operation: the emitter node supplies βR·IB through RC.
+    const reverse = (br: string) => final(
+      `VCC vcc 0 DC 5
+IB 0 b DC 10u
+RC vcc e 1k
+Q1 0 b e AN_NPN BR=${br}
+.tran 1m 1m
+.print tran v(e)
+.end`,
+      "e"
+    );
+    expect(reverse("1")).toBeGreaterThan(4.9);
+    expect(reverse("100")).toBeLessThan(4.2);
+  });
+
+  it("honours op-amp finite gain, output resistance and gain-bandwidth", () => {
+    const amplifier = (extra: string) => final(
+      `VIN in 0 DC 0.5
+XU1 in fb out AN_OPAMP ${extra}
+R1 out fb 1k
+R2 fb 0 1k
+RLOAD out 0 10k
+.tran 10u 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    // Non-inverting gain 2 with finite A: Vout = Vin · A / (1 + A/2).
+    expect(amplifier("A=1e5")).toBeCloseTo(1.0, 3);
+    expect(amplifier("A=10")).toBeCloseTo(0.5 * (10 / 6), 3);
+
+    // Open-loop output resistance forms a divider with the load.
+    const roOut = (extra: string) => final(
+      `VIN in 0 DC 0.5
+XU1 in 0 out AN_OPAMP ${extra}
+RLOAD out 0 1k
+.tran 10u 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    expect(roOut("A=1")).toBeCloseTo(0.5, 3);
+    expect(roOut("A=1 RO=1k")).toBeCloseTo(0.25, 3);
+    expect(roOut("A=1 RO=1k").valueOf()).toBeLessThan(roOut("A=1") - 0.2);
+
+    // One-pole roll-off: non-inverting gain 2 with GBW=10 kHz has ~5 kHz closed-loop bandwidth.
+    const amplitudeAt = (freq: string) => {
+      const wf = trace(
+        `VIN in 0 SIN(0 0.5 ${freq})
+XU1 in fb out AN_OPAMP A=1e5 GBW=10k
+R1 out fb 1k
+R2 fb 0 1k
+.tran 1u 1m
+.print tran v(out)
+.end`,
+        "v(out)"
+      );
+      const tail = wf.v.slice(Math.floor(wf.v.length * 0.2));
+      return (Math.max(...tail) - Math.min(...tail)) / 2;
+    };
+    const low = amplitudeAt("1k");
+    const high = amplitudeAt("10k");
+    expect(low).toBeGreaterThan(0.8);
+    expect(low).toBeLessThan(1.1);
+    expect(high).toBeLessThan(low * 0.7);
+    expect(high).toBeGreaterThan(0.25);
+  });
+
+  it("expands passive parasitics and hides their internal nodes from waveforms", () => {
+    const wave = (body: string, tstep = "10u", tstop = "2m") =>
+      trace(`${body}\n.tran ${tstep} ${tstop}\n.print tran v(out)\n.end`, "v(out)");
+
+    // Resistor parallel capacitance: output starts at the input step, then settles to the divider.
+    const rCpar = wave(`V1 in 0 PULSE(0 5 100)
+R1 in out 1k CPAR=100n
+R2 out 0 1k`);
+    expect(rCpar.v[0]).toBeCloseTo(5, 2);
+    expect(valueAt(rCpar, 5e-6)).toBeGreaterThan(3.2);
+    expect(valueAt(rCpar, 2e-3)).toBeCloseTo(2.5, 2);
+
+    // Resistor series inductance blocks the initial step.
+    const rLser = wave(`V1 in 0 PULSE(0 5 100)
+R1 in out 1k LSER=1m
+R2 out 0 1k`);
+    expect(rLser.v[0]).toBeCloseTo(0, 2);
+    expect(valueAt(rLser, 2e-3)).toBeCloseTo(2.5, 2);
+
+    // Capacitor ESR forms an instantaneous divider with the source resistance.
+    const rc = (extra: string) => valueAt(
+      trace(
+        `V1 in 0 PULSE(0 5 100)
+R1 in out 1k
+C1 out 0 100n ${extra}
+.tran 10u 1m
+.print tran v(out)
+.end`,
+        "v(out)"
+      ),
+      10e-6
+    );
+    expect(rc("RSER=1k")).toBeGreaterThan(2.2);
+    expect(rc("RSER=1k")).toBeLessThan(3.0);
+    expect(rc("RSER=1k")).toBeGreaterThan(rc("") + 1.0);
+    expect(rc("")).toBeLessThan(1.0);
+
+    // Capacitor series inductance rings with the source resistance (overshoot above the rail).
+    const cLser = wave(
+      `V1 in 0 PULSE(0 5 100)
+R1 in out 10
+C1 out 0 1u LSER=10m`,
+      "1u",
+      "2m"
+    );
+    expect(Math.max(...cLser.v)).toBeGreaterThan(5.2);
+    const cPlain = wave(
+      `V1 in 0 PULSE(0 5 100)
+R1 in out 10
+C1 out 0 1u`,
+      "1u",
+      "2m"
+    );
+    expect(Math.max(...cPlain.v)).toBeLessThanOrEqual(5.001);
+
+    // Capacitor parallel leakage forms a divider with the source resistance.
+    const cRpar = wave(
+      `V1 in 0 PULSE(0 5 100)
+R1 in out 1k
+C1 out 0 1u RPAR=1k`,
+      "10u",
+      "4m"
+    );
+    expect(valueAt(cRpar, 4e-3)).toBeGreaterThan(2.45);
+    expect(valueAt(cRpar, 4e-3)).toBeLessThan(2.55);
+
+    // Inductor series resistance drops DC voltage in a divider.
+    const lRser = final(
+      `V1 in 0 DC 5
+L1 in out 1m RSER=100
+R2 out 0 100
+.tran 10u 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    expect(lRser).toBeCloseTo(2.5, 2);
+
+    // Inductor parallel capacitance forces the initial output to zero (capacitor holds 0 V).
+    const lCpar = wave(
+      `V1 in 0 PULSE(0 5 100)
+R1 in out 10
+L1 out 0 100u CPAR=1u`,
+      "1u",
+      "1m"
+    );
+    expect(lCpar.v[0]).toBeCloseTo(0, 2);
+    expect(Math.max(...lCpar.v)).toBeGreaterThan(2);
+
+    // Inductor parallel loss initially forms a divider before the inductor shorts it at DC.
+    const lRpar = wave(
+      `V1 in 0 PULSE(0 5 100)
+R1 in out 1k
+L1 out 0 100m RPAR=1k`,
+      "10u",
+      "5m"
+    );
+    expect(lRpar.v[0]).toBeCloseTo(2.5, 2);
+    expect(valueAt(lRpar, 5e-3)).toBeLessThan(0.1);
+
+    // Internal nodes created by parasitics never appear in waveform output.
+    const listed = runTransient(`V1 in 0 DC 5
+R1 in out 1k CPAR=1n LSER=1u
+C1 out 0 1n RSER=10 LSER=1u RPAR=1Meg
+.tran 1m 1m
+.print tran v(*)
+.end`);
+    expect(listed.waveforms.some((w) => w.name.includes("__"))).toBe(false);
+    expect(listed.waveforms.map((w) => w.name)).toContain("v(out)");
+  });
+
+  it("reads upper-case M as mega and strips unit symbols in values and parameters", () => {
+    const divider = (r: string) => final(
+      `V1 in 0 DC 5\nR1 in out ${r}\nR2 out 0 1k\n.tran 10u 100u\n.print tran v(out)\n.end`,
+      "out",
+      1e-4
+    );
+    // 1M is 1 MΩ (output nearly grounded); 1m is 1 mΩ (output nearly at the 5 V rail).
+    expect(divider("1M")).toBeCloseTo(divider("1meg"), 6);
+    expect(divider("1M")).toBeLessThan(0.01);
+    expect(divider("1m")).toBeGreaterThan(4.99);
+
+    // Step the input so the op-amp's dominant pole is observable over 1 ms.
+    const amp = (gbw: string) => final(
+      `VIN in 0 PULSE(0 0.5 0 1u 1u 10m 20m)\nXU1 in fb out AN_OPAMP A=1e5 GBW=${gbw}\nR1 out fb 1k\nR2 fb 0 1k\n.tran 10u 1m\n.print tran v(out)\n.end`,
+      "out",
+      1e-3
+    );
+    // 1M means 1 MHz here: far above the 1 kHz closed-loop bandwidth, so the output settles to gain 2.
+    expect(amp("1M")).toBeCloseTo(1.0, 2);
+    // 1m (1 mHz) gives an extremely slow op-amp that cannot respond in 1 ms.
+    expect(amp("1m")).toBeLessThan(0.5);
+  });
+
+  it("applies .model card values to instances and lets instance parameters win", () => {
+    const mosOut = (card: string, extra = "") => final(
+      `VDD vdd 0 DC 5
+VIN in 0 DC 1
+RD vdd out 1k
+XM1 out in 0 0 AN_NMOS W=10u L=1u ${extra}
+${card}
+.tran 1m 1m
+.print tran v(out)
+.end`,
+      "out"
+    );
+    const defaultOut = mosOut("");
+    expect(mosOut(".model AN_NMOS NMOS (LEVEL=1 VTO=1.2)")).toBeGreaterThan(4.9);
+    expect(mosOut(".model AN_NMOS NMOS (LEVEL=1 VTO=1.2)", "VTO=0.3")).toBeLessThan(defaultOut - 0.1);
+    // Malformed/unknown model cards do not disturb matching.
+    expect(mosOut(".model OTHER D (IS=1e-9)")).toBeCloseTo(defaultOut, 5);
+  });
+});
+
 describe("runTransient — reporting and errors", () => {
   it("caps v(*) output to a readable set of traces and reports stats", () => {
     const netlist = `

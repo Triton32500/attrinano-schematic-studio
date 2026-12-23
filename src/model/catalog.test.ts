@@ -3,14 +3,14 @@ import { COMPONENT_DEFS, COMP_TYPES, hasEditableValue, VALUE_TYPES, valuePlaceho
 
 describe("value-editing contract", () => {
   it("marks parts with netlist parameters as value-editable", () => {
-    for (const type of ["R", "C", "L", "V", "I", "VSIN", "VPULSE", "ISIN", "BATTERY", "BIAS", "NMOS", "PMOS", "OPAMP"] as const) {
+    for (const type of ["R", "C", "L", "D", "NPN", "PNP", "V", "I", "VSIN", "VPULSE", "ISIN", "BATTERY", "BIAS", "NMOS", "PMOS", "OPAMP"] as const) {
       expect(VALUE_TYPES.has(type)).toBe(true);
       expect(hasEditableValue(type)).toBe(true);
     }
   });
 
   it("leaves symbols without a value out of the editable set", () => {
-    for (const type of ["GND", "VDD", "VSS", "NOCONN", "PORT", "PIN", "D", "NPN", "PNP"] as const) {
+    for (const type of ["GND", "VDD", "VSS", "NOCONN", "PORT", "PIN"] as const) {
       expect(hasEditableValue(type)).toBe(false);
     }
   });

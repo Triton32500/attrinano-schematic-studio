@@ -1,5 +1,6 @@
 import { COMPONENT_DEFS } from "../model/catalog";
-import { ComponentInstance, FormatId, ProcessId, ProcessInfo, Schematic } from "../model/types";
+import { formatEngineeringNumber, MODEL_DEFAULTS_TEXT, parseEngineeringNumber, parseValue } from "../model/params";
+import { CompType, ComponentInstance, FormatId, ProcessId, ProcessInfo, Schematic } from "../model/types";
 import { extractNets, NetMap, sanitizeNetName } from "./netExtraction";
 
 export const PROCESSES: Record<ProcessId, ProcessInfo> = {
@@ -93,6 +94,40 @@ function gainValue(c: ComponentInstance): string {
   return m ? spiceNumber(m[1], "1e5") : "1e5";
 }
 
+const PASSIVE_PARAMS: Partial<Record<CompType, readonly string[]>> = {
+  R: ["CPAR", "LSER"],
+  C: ["RSER", "LSER", "RPAR"],
+  L: ["RSER", "CPAR", "RPAR"],
+};
+
+const ZERO_PARAMS: Record<string, number> = { CPAR: 0, LSER: 0, RSER: 0, RPAR: 0 };
+
+/** ` KEY=value ...` tail for explicitly set, non-default model/parasitic parameters. */
+function nonDefaultTail(
+  type: CompType,
+  value: string,
+  keys: readonly string[],
+  defaults: Record<string, string | number>
+): string {
+  const { params } = parseValue(type, value);
+  const parts: string[] = [];
+  for (const key of keys) {
+    const raw = params[key];
+    if (raw === undefined || raw.trim() === "") continue;
+    const def = defaults[key];
+    const n = parseEngineeringNumber(raw);
+    const dn = def !== undefined ? parseEngineeringNumber(String(def)) : null;
+    if (n !== null && dn !== null && Math.abs(n - dn) <= Math.max(1e-18, Math.abs(dn) * 1e-9)) continue;
+    if (n === null && def !== undefined && raw.trim().toLowerCase() === String(def).toLowerCase()) continue;
+    parts.push(`${key}=${spiceNumber(raw, raw)}`);
+  }
+  return parts.length ? ` ${parts.join(" ")}` : "";
+}
+
+function spectreParams(tail: string): string {
+  return tail.replace(/\b([A-Z]+)=/g, (_, k: string) => `${k.toLowerCase()}=`);
+}
+
 function elName(c: ComponentInstance, letter: string, fallback: string): string {
   const base = (c.name || "").trim() || fallback;
   if (base[0]?.toUpperCase() === letter.toUpperCase()) return base;
@@ -129,16 +164,19 @@ function spiceDeviceLines(sch: Schematic, net: NetMap, proc: ProcessInfo): strin
   for (const c of sch.components) {
     switch (c.type) {
       case "R":
-        lines.push(`${elName(c, "R", "R")} ${netOf(net, c, "1")} ${netOf(net, c, "2")} ${spiceNumber(c.value, "1k")}`);
-        break;
       case "C":
-        lines.push(`${elName(c, "C", "C")} ${netOf(net, c, "1")} ${netOf(net, c, "2")} ${spiceNumber(c.value, "1p")}`);
+      case "L": {
+        const fallback = c.type === "R" ? "1k" : c.type === "C" ? "1p" : "1n";
+        const parsed = parseValue(c.type, c.value);
+        const base = parsed.base || fallback;
+        const tail = nonDefaultTail(c.type, c.value, PASSIVE_PARAMS[c.type] ?? [], ZERO_PARAMS);
+        lines.push(`${elName(c, c.type, c.type)} ${netOf(net, c, "1")} ${netOf(net, c, "2")} ${spiceNumber(base, fallback)}${tail}`);
         break;
-      case "L":
-        lines.push(`${elName(c, "L", "L")} ${netOf(net, c, "1")} ${netOf(net, c, "2")} ${spiceNumber(c.value, "1n")}`);
-        break;
+      }
       case "D":
-        lines.push(`${elName(c, "D", "D")} ${netOf(net, c, "A")} ${netOf(net, c, "K")} ${proc.diodeModel}`);
+        lines.push(
+          `${elName(c, "D", "D")} ${netOf(net, c, "A")} ${netOf(net, c, "K")} ${proc.diodeModel}${nonDefaultTail("D", c.value, ["IS", "N", "RS"], MODEL_DEFAULTS_TEXT.D)}`
+        );
         break;
       case "V":
         lines.push(`${elName(c, "V", "V")} ${netOf(net, c, "+")} ${netOf(net, c, "-")} DC ${spiceNumber(c.value, "0")}`);
@@ -163,22 +201,30 @@ function spiceDeviceLines(sch: Schematic, net: NetMap, proc: ProcessInfo): strin
         break;
       case "NMOS": {
         const s = parseSizing(proc, c.value, "NMOS");
-        lines.push(`X${(c.name || "M").replace(/^X/i, "")} ${netOf(net, c, "D")} ${netOf(net, c, "G")} ${netOf(net, c, "S")} 0 ${proc.nmosModel} W=${s.w} L=${s.l}${s.m !== "1" ? ` M=${s.m}` : ""}`);
+        const tail = nonDefaultTail("NMOS", c.value, ["VTO", "KP", "LAMBDA"], MODEL_DEFAULTS_TEXT.NMOS);
+        lines.push(`X${(c.name || "M").replace(/^X/i, "")} ${netOf(net, c, "D")} ${netOf(net, c, "G")} ${netOf(net, c, "S")} 0 ${proc.nmosModel} W=${s.w} L=${s.l}${s.m !== "1" ? ` M=${s.m}` : ""}${tail}`);
         break;
       }
       case "PMOS": {
         const s = parseSizing(proc, c.value, "PMOS");
-        lines.push(`X${(c.name || "M").replace(/^X/i, "")} ${netOf(net, c, "D")} ${netOf(net, c, "G")} ${netOf(net, c, "S")} VDD ${proc.pmosModel} W=${s.w} L=${s.l}${s.m !== "1" ? ` M=${s.m}` : ""}`);
+        const tail = nonDefaultTail("PMOS", c.value, ["VTO", "KP", "LAMBDA"], MODEL_DEFAULTS_TEXT.PMOS);
+        lines.push(`X${(c.name || "M").replace(/^X/i, "")} ${netOf(net, c, "D")} ${netOf(net, c, "G")} ${netOf(net, c, "S")} VDD ${proc.pmosModel} W=${s.w} L=${s.l}${s.m !== "1" ? ` M=${s.m}` : ""}${tail}`);
         break;
       }
       case "NPN":
-        lines.push(`X${(c.name || "Q").replace(/^X/i, "")} ${netOf(net, c, "C")} ${netOf(net, c, "B")} ${netOf(net, c, "E")} ${proc.npnModel}`);
+        lines.push(
+          `X${(c.name || "Q").replace(/^X/i, "")} ${netOf(net, c, "C")} ${netOf(net, c, "B")} ${netOf(net, c, "E")} ${proc.npnModel}${nonDefaultTail("NPN", c.value, ["BF", "IS", "BR"], MODEL_DEFAULTS_TEXT.NPN)}`
+        );
         break;
       case "PNP":
-        lines.push(`X${(c.name || "Q").replace(/^X/i, "")} ${netOf(net, c, "C")} ${netOf(net, c, "B")} ${netOf(net, c, "E")} ${proc.pnpModel}`);
+        lines.push(
+          `X${(c.name || "Q").replace(/^X/i, "")} ${netOf(net, c, "C")} ${netOf(net, c, "B")} ${netOf(net, c, "E")} ${proc.pnpModel}${nonDefaultTail("PNP", c.value, ["BF", "IS", "BR"], MODEL_DEFAULTS_TEXT.PNP)}`
+        );
         break;
       case "OPAMP":
-        lines.push(`X${(c.name || "U").replace(/^X/i, "")} ${netOf(net, c, "IN+")} ${netOf(net, c, "IN-")} ${netOf(net, c, "OUT")} AN_OPAMP`);
+        lines.push(
+          `X${(c.name || "U").replace(/^X/i, "")} ${netOf(net, c, "IN+")} ${netOf(net, c, "IN-")} ${netOf(net, c, "OUT")} AN_OPAMP${nonDefaultTail("OPAMP", c.value, ["A", "RO", "GBW"], MODEL_DEFAULTS_TEXT.OPAMP)}`
+        );
         break;
       default:
         break;
@@ -195,16 +241,20 @@ function spectreDeviceLines(sch: Schematic, net: NetMap, proc: ProcessInfo): str
   for (const c of sch.components) {
     switch (c.type) {
       case "R":
-        lines.push(`${elName(c, "R", "R")} (${n(c, "1")} ${n(c, "2")}) resistor r=${spiceNumber(c.value, "1k")}`);
-        break;
       case "C":
-        lines.push(`${elName(c, "C", "C")} (${n(c, "1")} ${n(c, "2")}) capacitor c=${spiceNumber(c.value, "1p")}`);
+      case "L": {
+        const fallback = c.type === "R" ? "1k" : c.type === "C" ? "1p" : "1n";
+        const parsed = parseValue(c.type, c.value);
+        const base = parsed.base || fallback;
+        const tail = spectreParams(nonDefaultTail(c.type, c.value, PASSIVE_PARAMS[c.type] ?? [], ZERO_PARAMS));
+        const kind = c.type === "R" ? "resistor r=" : c.type === "C" ? "capacitor c=" : "inductor l=";
+        lines.push(`${elName(c, c.type, c.type)} (${n(c, "1")} ${n(c, "2")}) ${kind}${spiceNumber(base, fallback)}${tail}`);
         break;
-      case "L":
-        lines.push(`${elName(c, "L", "L")} (${n(c, "1")} ${n(c, "2")}) inductor l=${spiceNumber(c.value, "1n")}`);
-        break;
+      }
       case "D":
-        lines.push(`${elName(c, "D", "D")} (${n(c, "A")} ${n(c, "K")}) ${proc.diodeModel}`);
+        lines.push(
+          `${elName(c, "D", "D")} (${n(c, "A")} ${n(c, "K")}) ${proc.diodeModel}${spectreParams(nonDefaultTail("D", c.value, ["IS", "N", "RS"], MODEL_DEFAULTS_TEXT.D))}`
+        );
         break;
       case "V":
         lines.push(`${elName(c, "V", "V")} (${n(c, "+")} ${n(c, "-")}) vsource dc=${spiceNumber(c.value, "0")}`);
@@ -218,9 +268,30 @@ function spectreDeviceLines(sch: Schematic, net: NetMap, proc: ProcessInfo): str
         break;
       }
       case "VPULSE": {
-        const m = (c.value || "PULSE(0 5 1k)").match(/PULSE\(\s*([^\s]+)\s+([^\s]+)\s+([^\s)]+)\s*\)/i);
-        const freq = m ? m[3] : "1k";
-        lines.push(`${elName(c, "V", "V")} (${n(c, "+")} ${n(c, "-")}) vsource type=pulse val0=${m ? m[1] : "0"} val1=${m ? m[2] : "5"} period=${freq}`);
+        // Studio shorthand PULSE(low high frequency) or the full SPICE form
+        // PULSE(V1 V2 [Td [Tr [Tf [Pw [Per]]]]); Spectre wants explicit times.
+        const raw = (c.value || "PULSE(0 5 1k)").trim();
+        const m = raw.match(/PULSE\s*\(([^)]*)\)/i) ?? raw.match(/^PULSE\s+(.+)$/i);
+        const args = m ? m[1].split(/[\s,]+/).filter(Boolean) : [];
+        const low = args[0] || "0";
+        const high = args[1] || "5";
+        let delay = args[2] || "0";
+        let rise = args[3] || "0";
+        let fall = args[4] || "0";
+        let width = args[5] || "500u";
+        let period = args[6] || "1m";
+        if (args.length <= 3) {
+          const freq = parseEngineeringNumber(args[2] || "1k") ?? 1000;
+          const per = 1 / Math.max(Math.abs(freq), 1e-9);
+          delay = "0";
+          rise = "0";
+          fall = "0";
+          width = formatEngineeringNumber(per / 2);
+          period = formatEngineeringNumber(per);
+        }
+        lines.push(
+          `${elName(c, "V", "V")} (${n(c, "+")} ${n(c, "-")}) vsource type=pulse val0=${low} val1=${high} delay=${delay} rise=${rise} fall=${fall} width=${width} period=${period}`
+        );
         break;
       }
       case "ISIN": {
@@ -236,23 +307,31 @@ function spectreDeviceLines(sch: Schematic, net: NetMap, proc: ProcessInfo): str
         break;
       case "NMOS": {
         const s = parseSizing(proc, c.value, "NMOS");
-        lines.push(`${(c.name || "M").replace(/^X/i, "XM")} (${n(c, "D")} ${n(c, "G")} ${n(c, "S")} 0) ${proc.nmosModel} w=${s.w} l=${s.l}${s.m !== "1" ? ` m=${s.m}` : ""}`);
+        const tail = spectreParams(nonDefaultTail("NMOS", c.value, ["VTO", "KP", "LAMBDA"], MODEL_DEFAULTS_TEXT.NMOS));
+        lines.push(`${(c.name || "M").replace(/^X/i, "XM")} (${n(c, "D")} ${n(c, "G")} ${n(c, "S")} 0) ${proc.nmosModel} w=${s.w} l=${s.l}${s.m !== "1" ? ` m=${s.m}` : ""}${tail}`);
         break;
       }
       case "PMOS": {
         const s = parseSizing(proc, c.value, "PMOS");
-        lines.push(`${(c.name || "M").replace(/^X/i, "XM")} (${n(c, "D")} ${n(c, "G")} ${n(c, "S")} VDD) ${proc.pmosModel} w=${s.w} l=${s.l}${s.m !== "1" ? ` m=${s.m}` : ""}`);
+        const tail = spectreParams(nonDefaultTail("PMOS", c.value, ["VTO", "KP", "LAMBDA"], MODEL_DEFAULTS_TEXT.PMOS));
+        lines.push(`${(c.name || "M").replace(/^X/i, "XM")} (${n(c, "D")} ${n(c, "G")} ${n(c, "S")} VDD) ${proc.pmosModel} w=${s.w} l=${s.l}${s.m !== "1" ? ` m=${s.m}` : ""}${tail}`);
         break;
       }
       case "NPN":
-        lines.push(`${(c.name || "Q").replace(/^X/i, "XQ")} (${n(c, "C")} ${n(c, "B")} ${n(c, "E")}) ${proc.npnModel}`);
+        lines.push(
+          `${(c.name || "Q").replace(/^X/i, "XQ")} (${n(c, "C")} ${n(c, "B")} ${n(c, "E")}) ${proc.npnModel}${spectreParams(nonDefaultTail("NPN", c.value, ["BF", "IS", "BR"], MODEL_DEFAULTS_TEXT.NPN))}`
+        );
         break;
       case "PNP":
-        lines.push(`${(c.name || "Q").replace(/^X/i, "XQ")} (${n(c, "C")} ${n(c, "B")} ${n(c, "E")}) ${proc.pnpModel}`);
+        lines.push(
+          `${(c.name || "Q").replace(/^X/i, "XQ")} (${n(c, "C")} ${n(c, "B")} ${n(c, "E")}) ${proc.pnpModel}${spectreParams(nonDefaultTail("PNP", c.value, ["BF", "IS", "BR"], MODEL_DEFAULTS_TEXT.PNP))}`
+        );
         break;
-      case "OPAMP":
-        lines.push(`${(c.name || "U").replace(/^X/i, "XU")} (${n(c, "IN+")} ${n(c, "IN-")} ${n(c, "OUT")}) AN_OPAMP gain=${gainValue(c)}`);
+      case "OPAMP": {
+        const tail = spectreParams(nonDefaultTail("OPAMP", c.value, ["RO", "GBW"], MODEL_DEFAULTS_TEXT.OPAMP));
+        lines.push(`${(c.name || "U").replace(/^X/i, "XU")} (${n(c, "IN+")} ${n(c, "IN-")} ${n(c, "OUT")}) AN_OPAMP gain=${gainValue(c)}${tail}`);
         break;
+      }
       default:
         break;
     }

@@ -1,3 +1,4 @@
+import { formatValue, parseValue } from "../model/params";
 import type { ComponentInstance, Schematic } from "../model/types";
 
 /**
@@ -134,8 +135,11 @@ function valueFromLine(c: ComponentInstance, line: DeckLine, opampGain: string |
   switch (c.type) {
     case "R":
     case "C":
-    case "L":
-      return t[3] || null;
+    case "L": {
+      if (!t[3]) return null;
+      const parsed = parseValue(c.type, t.slice(3).join(" "));
+      return formatValue(c.type, parsed.base, parsed.params);
+    }
     case "V":
     case "VSIN":
     case "VPULSE":
@@ -150,17 +154,33 @@ function valueFromLine(c: ComponentInstance, line: DeckLine, opampGain: string |
     }
     case "NMOS":
     case "PMOS": {
-      const rest = t.slice(6).join(" ");
-      const w = rest.match(/\bW\s*=\s*([^\s]+)/i);
-      const l = rest.match(/\bL\s*=\s*([^\s]+)/i);
-      const m = rest.match(/\b(?:M|MULT)\s*=\s*([^\s]+)/i);
-      if (!w || !l) return null;
-      return `W=${w[1]} L=${l[1]}${m && m[1] !== "1" ? ` M=${m[1]}` : ""}`;
+      const parsed = parseValue(c.type, t.slice(6).join(" "));
+      const p = parsed.params;
+      if (!p.W || !p.L) return null;
+      const out: Record<string, string> = { W: p.W, L: p.L };
+      if (p.M && p.M !== "1") out.M = p.M;
+      for (const key of ["VTO", "KP", "LAMBDA"]) if (p[key]) out[key] = p[key];
+      return formatValue(c.type, "", out);
+    }
+    case "D": {
+      const hasModel = !!t[3] && !t[3].includes("=");
+      const parsed = parseValue("D", t.slice(hasModel ? 4 : 3).join(" "));
+      return formatValue("D", "", parsed.params);
+    }
+    case "NPN":
+    case "PNP": {
+      const parsed = parseValue(c.type, t.slice(5).join(" "));
+      return formatValue(c.type, "", parsed.params);
     }
     case "OPAMP": {
-      const own = t.join(" ").match(/\bgain\s*=\s*([^\s]+)/i);
-      const g = own?.[1] ?? opampGain;
-      return g ? `A=${g}` : null;
+      const parsed = parseValue("OPAMP", t.slice(5).join(" "));
+      const p = parsed.params;
+      const out: Record<string, string> = {};
+      const g = p.A ?? opampGain;
+      if (g) out.A = g;
+      if (p.RO) out.RO = p.RO;
+      if (p.GBW) out.GBW = p.GBW;
+      return Object.keys(out).length ? formatValue("OPAMP", "", out) : null;
     }
     default:
       return null;
